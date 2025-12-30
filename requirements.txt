@@ -1,0 +1,12 @@
+discord.py>=2.3.0
+langchain>=0.1.0
+langchain-openai>=0.0.5
+langchain-community>=0.0.20
+supabase>=2.0.0
+qdrant-client>=1.7.0
+apscheduler>=3.10.0
+python-dotenv>=1.0.0
+pydantic>=2.5.0
+nanoid>=2.0.0
+openai>=1.10.0
+
