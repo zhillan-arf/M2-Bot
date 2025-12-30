@@ -1,6 +1,6 @@
 """Task parsing and management agent."""
 import json
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from langchain_core.messages import HumanMessage, SystemMessage
 from src.llm.llm_factory import get_llm
 from src.llm.prompts import TASK_PARSING_SYSTEM_PROMPT, TASK_DUPLICATE_CHECK_PROMPT, INTENT_CLASSIFICATION_PROMPT
@@ -34,75 +34,172 @@ class TaskAgent:
             period = intent_result.get("period", "today")
             return await self._handle_task_query(message, period, user_id)
         
-        # Parse task from message
-        response = await self._parse_task(message)
+        # Parse tasks from message (returns a list)
+        task_operations = await self._parse_task(message)
         
-        # Handle case where response might be a list instead of dict
-        if isinstance(response, list):
-            if len(response) > 0 and isinstance(response[0], dict):
-                response = response[0]
-            else:
-                return {"action": "none", "message": None}
-        
-        # Ensure response is a dict
-        if not isinstance(response, dict):
+        if not task_operations:
             return {"action": "none", "message": None}
         
-        if response.get("action") == "none":
-            return {"action": "none", "message": None}
+        # Process all task operations
+        created_tasks = []
+        updated_tasks = []
+        duplicates = []
+        overlaps = []
+        unmatched_cancellations = []
+        unmatched_completions = []
         
-        if response.get("action") == "update":
-            # Update existing task
-            task_id = response.get("task_id")
-            status = response.get("status")
-            if task_id and status:
-                updated_task = self.task_service.update_task_status(task_id, status)
-                return {
-                    "action": "update",
-                    "task": updated_task,
-                    "message": f"✅ Updated task status to {status}",
-                }
-        
-        if response.get("action") == "create":
-            # Check for duplicates/overlaps
-            description = response.get("description")
-            similar_tasks = self.task_service.find_similar_tasks(description, limit=3)
+        for task_op in task_operations:
+            # Defensive check: ensure task_op is a dict
+            if not isinstance(task_op, dict):
+                continue
+            action = task_op.get("action")
             
-            if similar_tasks and similar_tasks[0]["score"] > 0.85:
-                # Check if it's a duplicate or overlap
-                duplicate_check = await self._check_duplicate(
-                    description,
-                    similar_tasks[0]["task"].description,
-                )
+            if action == "none":
+                continue
+            
+            elif action == "update":
+                # Try to find task by ID or description
+                task_id = task_op.get("task_id")
+                description = task_op.get("description")
+                status = task_op.get("status")
                 
-                if duplicate_check["relationship"] == "duplicate":
-                    return {
-                        "action": "duplicate",
-                        "message": f"⚠️ This task appears to be a duplicate of: {similar_tasks[0]['task'].description}",
-                    }
-                elif duplicate_check["relationship"] == "overlapping":
-                    return {
-                        "action": "overlapping",
-                        "message": f"⚠️ This task overlaps with: {similar_tasks[0]['task'].description}\n"
-                                  f"Suggested merge: {duplicate_check.get('merge_suggestion', 'N/A')}\n"
-                                  f"Should I merge them? (Reply 'yes' to merge)",
-                        "existing_task": similar_tasks[0]["task"],
-                        "new_task": response,
-                    }
+                if task_id:
+                    # Direct update by ID
+                    updated_task = self.task_service.update_task_status(task_id, status)
+                    if updated_task:
+                        updated_tasks.append(updated_task)
+                elif description:
+                    # Try to find task by description using semantic search
+                    # For cancellations and completions, use a lower threshold and search more results
+                    is_status_update = status in ["dropped", "completed"]
+                    search_limit = 3 if is_status_update else 1
+                    similarity_threshold = 0.7 if is_status_update else 0.8
+                    
+                    similar_tasks = self.task_service.find_similar_tasks(description, limit=search_limit)
+                    if similar_tasks and similar_tasks[0]["score"] >= similarity_threshold:
+                        # Find a task that belongs to the user (or has no user_id for backwards compatibility)
+                        task_to_update = None
+                        for similar_task in similar_tasks:
+                            if similar_task["score"] >= similarity_threshold:
+                                task = similar_task["task"]
+                                if task.user_id is None or task.user_id == user_id:
+                                    task_to_update = task
+                                    break
+                        
+                        if task_to_update:
+                            updated_task = self.task_service.update_task_status(task_to_update.id, status)
+                            if updated_task:
+                                updated_tasks.append(updated_task)
+                        else:
+                            # No matching task found for this user
+                            if status == "dropped":
+                                unmatched_cancellations.append(description)
+                            elif status == "completed":
+                                unmatched_completions.append(description)
+                            continue
+                    else:
+                        # No matching task found
+                        if status == "dropped":
+                            # For cancellations, don't create a new task
+                            # Track it so we can inform the user
+                            unmatched_cancellations.append(description)
+                            continue
+                        elif status == "completed":
+                            # For completions, don't create a new task
+                            # Track it so we can inform the user
+                            unmatched_completions.append(description)
+                            continue
+                        else:
+                            # For other updates, treat as new task creation
+                            task = self.task_service.create_task(
+                                description=description,
+                                task_type=task_op.get("type", "personal"),
+                                date_deadline=date.fromisoformat(task_op.get("date_deadline", format_date(get_today()))),
+                                status=status or "wip",
+                                user_id=user_id,
+                            )
+                            created_tasks.append(task)
             
-            # Create new task
-            task = self.task_service.create_task(
-                description=description,
-                task_type=response.get("type", "personal"),
-                date_deadline=date.fromisoformat(response.get("date_deadline", format_date(get_today()))),
-                status=response.get("status", "wip"),
-                user_id=user_id,
-            )
-            
+            elif action == "create":
+                description = task_op.get("description")
+                if not description:
+                    continue
+                
+                # Check for duplicates/overlaps
+                similar_tasks = self.task_service.find_similar_tasks(description, limit=3)
+                
+                if similar_tasks and similar_tasks[0]["score"] > 0.85:
+                    # Check if it's a duplicate or overlap
+                    duplicate_check = await self._check_duplicate(
+                        description,
+                        similar_tasks[0]["task"].description,
+                    )
+                    
+                    if duplicate_check["relationship"] == "duplicate":
+                        duplicates.append({
+                            "description": description,
+                            "existing": similar_tasks[0]["task"].description,
+                        })
+                        continue
+                    elif duplicate_check["relationship"] == "overlapping":
+                        overlaps.append({
+                            "description": description,
+                            "existing": similar_tasks[0]["task"],
+                            "merge_suggestion": duplicate_check.get("merge_suggestion", "N/A"),
+                        })
+                        continue
+                
+                # Create new task
+                task = self.task_service.create_task(
+                    description=description,
+                    task_type=task_op.get("type", "personal"),
+                    date_deadline=date.fromisoformat(task_op.get("date_deadline", format_date(get_today()))),
+                    status=task_op.get("status", "wip"),
+                    user_id=user_id,
+                )
+                created_tasks.append(task)
+        
+        # Build response message
+        messages = []
+        
+        if created_tasks:
+            if len(created_tasks) == 1:
+                messages.append(f"✅ Task created: {created_tasks[0].description}")
+            else:
+                task_list = "\n".join([f"  • {task.description}" for task in created_tasks])
+                messages.append(f"✅ Created {len(created_tasks)} tasks:\n{task_list}")
+        
+        if updated_tasks:
+            if len(updated_tasks) == 1:
+                messages.append(f"✅ Updated task: {updated_tasks[0].description}")
+            else:
+                task_list = "\n".join([f"  • {task.description}" for task in updated_tasks])
+                messages.append(f"✅ Updated {len(updated_tasks)} tasks:\n{task_list}")
+        
+        if duplicates:
+            dup_list = "\n".join([f"  • '{dup['description']}' (duplicate of: {dup['existing']})" for dup in duplicates])
+            messages.append(f"⚠️ Skipped {len(duplicates)} duplicate task(s):\n{dup_list}")
+        
+        if overlaps:
+            overlap_list = "\n".join([
+                f"  • '{ov['description']}' (overlaps with: {ov['existing'].description})"
+                for ov in overlaps
+            ])
+            messages.append(f"⚠️ Found {len(overlaps)} overlapping task(s):\n{overlap_list}")
+        
+        if unmatched_cancellations:
+            cancel_list = "\n".join([f"  • '{desc}'" for desc in unmatched_cancellations])
+            messages.append(f"⚠️ Could not find matching task(s) to cancel:\n{cancel_list}\n(These tasks may not exist or may have already been completed/dropped)")
+        
+        if unmatched_completions:
+            completion_list = "\n".join([f"  • '{desc}'" for desc in unmatched_completions])
+            messages.append(f"⚠️ Could not find matching task(s) to mark as completed:\n{completion_list}\n(These tasks may not exist or may have already been completed/dropped)")
+        
+        if messages:
             return {
-                "action": "create",
-                "task": task,
-                "message": f"✅ Task created: {task.description}",
+                "action": "create" if created_tasks else "update" if updated_tasks else "none",
+                "tasks": created_tasks + updated_tasks,
+                "message": "\n".join(messages),
             }
         
         return {"action": "none", "message": None}
@@ -127,12 +224,15 @@ class TaskAgent:
                     return {"intent": "other", "period": None}
             elif isinstance(result, dict):
                 return result
+            else:
+                # Result is not a dict or list (might be a string or other type)
+                return {"intent": "other", "period": None}
         
         # Fallback: default to "other" if parsing fails
         return {"intent": "other", "period": None}
     
-    async def _parse_task(self, message: str) -> Dict[str, Any]:
-        """Use LLM to parse task from message."""
+    async def _parse_task(self, message: str) -> List[Dict[str, Any]]:
+        """Use LLM to parse tasks from message. Returns a list of task operations."""
         messages = [
             SystemMessage(content=TASK_PARSING_SYSTEM_PROMPT),
             HumanMessage(content=f"User message: {message}\nToday's date: {format_date(get_today())}"),
@@ -143,22 +243,40 @@ class TaskAgent:
         
         result = extract_json_from_response(content)
         if result:
-            # Handle case where result might be a list instead of dict
+            # Expect a list of task operations
             if isinstance(result, list):
-                if len(result) > 0 and isinstance(result[0], dict):
-                    return result[0]
-                else:
-                    return {"action": "none"}
+                # Filter out invalid entries and ensure all have required fields
+                valid_tasks = []
+                for task_op in result:
+                    # Skip non-dict entries (strings, None, etc.)
+                    if not isinstance(task_op, dict):
+                        continue
+                    if task_op.get("action") in ["create", "update", "none"]:
+                        # Ensure required fields are present
+                        if task_op.get("action") == "create":
+                            if task_op.get("description"):
+                                valid_tasks.append(task_op)
+                        elif task_op.get("action") == "update":
+                            if task_op.get("task_id") or task_op.get("description"):
+                                valid_tasks.append(task_op)
+                return valid_tasks
             elif isinstance(result, dict):
-                return result
+                # Legacy single-task format - convert to list
+                if result.get("action") in ["create", "update", "none"]:
+                    return [result]
         
-        return {"action": "none"}
+        return []
     
     async def _check_duplicate(self, task1: str, task2: str) -> Dict[str, Any]:
         """Check if two tasks are duplicates or overlapping."""
+        # Escape curly braces in task descriptions to prevent format() errors
+        # Replace { with {{ and } with }} so they're treated as literal characters
+        escaped_task1 = task1.replace("{", "{{").replace("}", "}}")
+        escaped_task2 = task2.replace("{", "{{").replace("}", "}}")
+        
         prompt = TASK_DUPLICATE_CHECK_PROMPT.format(
-            task1_description=task1,
-            task2_description=task2,
+            task1_description=escaped_task1,
+            task2_description=escaped_task2,
         )
         
         messages = [
@@ -179,6 +297,9 @@ class TaskAgent:
                     return {"relationship": "different", "merge_suggestion": None, "reason": "Could not parse"}
             elif isinstance(result, dict):
                 return result
+            else:
+                # Result is not a dict or list (might be a string or other type)
+                return {"relationship": "different", "merge_suggestion": None, "reason": "Invalid response format"}
         
         return {"relationship": "different", "merge_suggestion": None, "reason": "Could not parse"}
     

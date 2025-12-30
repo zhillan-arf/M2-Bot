@@ -25,6 +25,7 @@ class ChatHandler:
             return response
         
         # Process as task-related message, passing intent_result to avoid duplicate classification
+        # Handle both "task_create", "task_update", and "mixed" intents
         result = await self.task_agent.process_message(content, str(message.author.id), intent_result)
         
         if result.get("action") == "query":
@@ -37,6 +38,9 @@ class ChatHandler:
             return result.get("message", "Duplicate task detected")
         elif result.get("action") == "overlapping":
             return result.get("message", "Overlapping task detected")
+        elif result.get("message"):
+            # Return message even if action is "none" (e.g., unmatched completions/cancellations)
+            return result.get("message")
         else:
             return None  # No action needed
     

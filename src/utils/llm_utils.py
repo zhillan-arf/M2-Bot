@@ -1,10 +1,10 @@
 """Utility functions for LLM interactions."""
 import json
 import re
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, Union, List
 
 
-def extract_json_from_response(content: str) -> Optional[Dict[str, Any]]:
+def extract_json_from_response(content: str) -> Optional[Union[Dict[str, Any], List[Any]]]:
     """
     Extract JSON from LLM response, handling markdown code blocks.
     
@@ -12,8 +12,11 @@ def extract_json_from_response(content: str) -> Optional[Dict[str, Any]]:
         content: The raw LLM response content
         
     Returns:
-        Parsed JSON as dict, or None if parsing fails
+        Parsed JSON as dict or list, or None if parsing fails
     """
+    if not content or not isinstance(content, str):
+        return None
+    
     try:
         # Try to extract JSON from markdown code blocks
         if "```json" in content:
@@ -27,23 +30,36 @@ def extract_json_from_response(content: str) -> Optional[Dict[str, Any]]:
             if json_end != -1:
                 content = content[json_start:json_end].strip()
         
-        return json.loads(content)
+        # Try to parse as JSON
+        parsed = json.loads(content)
+        # Ensure we return only dict or list, not strings or other types
+        if isinstance(parsed, (dict, list)):
+            return parsed
+        return None
     except json.JSONDecodeError:
-        # Fallback: try to extract JSON object using regex
+        pass
+    except (TypeError, ValueError):
+        return None
+    
+    # Fallback: try to extract JSON object using regex
+    try:
         json_match = re.search(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', content, re.DOTALL)
         if json_match:
-            try:
-                return json.loads(json_match.group())
-            except json.JSONDecodeError:
-                pass
-        
-        # Try to extract JSON array
+            parsed = json.loads(json_match.group())
+            if isinstance(parsed, (dict, list)):
+                return parsed
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+    
+    # Try to extract JSON array
+    try:
         json_match = re.search(r'\[[^\]]*(?:\[[^\]]*\][^\]]*)*\]', content, re.DOTALL)
         if json_match:
-            try:
-                return json.loads(json_match.group())
-            except json.JSONDecodeError:
-                pass
-        
-        return None
+            parsed = json.loads(json_match.group())
+            if isinstance(parsed, (dict, list)):
+                return parsed
+    except (json.JSONDecodeError, TypeError, ValueError):
+        pass
+    
+    return None
 
