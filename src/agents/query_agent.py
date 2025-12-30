@@ -27,10 +27,14 @@ class QueryAgent:
             for obs in observations
         ])
         
+        # Escape curly braces in user input to prevent format() errors
+        escaped_context = context.replace("{", "{{").replace("}", "}}")
+        escaped_query = query.replace("{", "{{").replace("}", "}}")
+        
         # Generate response using LLM
         prompt = QUERY_RESPONSE_PROMPT.format(
-            observations=context,
-            question=query,
+            observations=escaped_context,
+            question=escaped_query,
         )
         
         messages = [
