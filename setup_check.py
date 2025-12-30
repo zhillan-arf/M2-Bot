@@ -21,6 +21,7 @@ def check_environment():
         "SUPABASE_URL",
         "SUPABASE_KEY",
         "QDRANT_URL",
+        "QDRANT_API_KEY",
     ]
     
     missing = []

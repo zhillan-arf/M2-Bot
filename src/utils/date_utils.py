@@ -60,8 +60,8 @@ def extract_date_from_log_start(text: str) -> Optional[date]:
 
 
 def extract_date_from_balance_start(text: str) -> Optional[date]:
-    """Extract date from BALANCE-START YYYY-MM-DD pattern."""
-    match = re.search(r"BALANCE-START\s+(\d{4}-\d{2}-\d{2})", text, re.IGNORECASE)
+    """Extract date from BALANCE-START or BALANCES-START YYYY-MM-DD pattern."""
+    match = re.search(r"BALANCES?-START\s+(\d{4}-\d{2}-\d{2})", text, re.IGNORECASE)
     if match:
         return parse_date(match.group(1))
     return None
