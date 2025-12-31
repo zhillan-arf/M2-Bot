@@ -1,19 +1,32 @@
-"""Handler for the 'balances' channel - transaction parsing."""
+"""Handler for the 'balances' channel - transaction parsing via tool calling."""
+import re
 from typing import Dict, List, Optional
 from langchain_core.messages import HumanMessage, SystemMessage
-from src.llm.llm_factory import get_llm
-from src.llm.prompts import TRANSACTION_PARSING_PROMPT
+from src.llm.llm_factory import get_llm_with_tools
+from src.llm.tools import ParseTransactions, Transaction
 from src.services.balance_service import BalanceService
 from src.utils.date_utils import extract_date_from_balance_start, format_date, get_today
-from src.utils.llm_utils import extract_json_from_response
+
+
+TRANSACTION_SYSTEM_PROMPT = """You are parsing financial transactions from text. Transactions are in Indonesian Rupiah.
+
+Use the ParseTransactions tool to parse the transaction text.
+
+Examples of transaction formats:
+- "Nescafe Coffee -5.5k" → expenditure, 5500
+- "Salary +5000k" → income, 5000000
+- "Lunch -25.000" → expenditure, 25000
+- "Coffee -8k, Lunch -15k" → two separate expenditures
+
+Handle "k" (thousands) and other common abbreviations. Amounts should be integers in rupiah."""
 
 
 class BalanceHandler:
-    """Handler for the balances channel."""
+    """Handler for the balances channel using LLM tool calling."""
     
     def __init__(self):
         self.balance_service = BalanceService()
-        self.llm = get_llm()
+        self.llm = get_llm_with_tools([ParseTransactions])
         self.active_balances: Dict[str, Dict] = {}  # user_id -> {date, transactions}
     
     async def handle_message(self, message, user_id: str) -> Optional[str]:
@@ -42,7 +55,7 @@ class BalanceHandler:
             # Extract transaction content from the message (remove BALANCE-START and END-BALANCE lines)
             transaction_content = self._extract_transaction_content(content)
             
-            # Parse all transactions in one LLM call
+            # Parse all transactions in one LLM call with tool calling
             if transaction_content.strip():
                 transactions = await self._parse_transactions(transaction_content)
                 if transactions:
@@ -69,13 +82,13 @@ class BalanceHandler:
             
             del self.active_balances[user_id]
             
-            message = f"✅ Balance summary for {format_date(balance_data['date'])}:\n"
-            message += f"📈 Income: Rp {summary['income']:,}\n"
-            message += f"📉 Expenditure: Rp {summary['expenditure']:,}\n"
-            message += f"💰 Net Balance: Rp {summary['net_balance']:,}\n"
-            message += f"📊 Transactions: {summary['transaction_count']}"
+            response_msg = f"✅ Balance summary for {format_date(balance_data['date'])}:\n"
+            response_msg += f"📈 Income: Rp {summary['income']:,}\n"
+            response_msg += f"📉 Expenditure: Rp {summary['expenditure']:,}\n"
+            response_msg += f"💰 Net Balance: Rp {summary['net_balance']:,}\n"
+            response_msg += f"📊 Transactions: {summary['transaction_count']}"
             
-            return message
+            return response_msg
         
         # Silent acknowledgment for transaction-only messages
         return None
@@ -102,43 +115,36 @@ class BalanceHandler:
         return '\n'.join(lines)
     
     async def _parse_transactions(self, text: str) -> List[Dict]:
-        """Parse multiple transactions from text using LLM in a single call."""
+        """Parse multiple transactions from text using LLM tool calling."""
         messages = [
-            SystemMessage(content=TRANSACTION_PARSING_PROMPT),
+            SystemMessage(content=TRANSACTION_SYSTEM_PROMPT),
             HumanMessage(content=f"Parse these transactions:\n{text}"),
         ]
         
         response = await self.llm.ainvoke(messages)
-        content = response.content
         
-        # Parse JSON response using utility function
-        transactions = extract_json_from_response(content)
-        
-        if transactions:
-            if isinstance(transactions, list):
-                # Validate that all items are dicts with required fields
-                valid_transactions = []
-                for txn in transactions:
-                    if isinstance(txn, dict) and all(key in txn for key in ["description", "type", "amount"]):
-                        valid_transactions.append(txn)
-                if valid_transactions:
-                    return valid_transactions
-            elif isinstance(transactions, dict):
-                # Single transaction returned as dict
-                if all(key in transactions for key in ["description", "type", "amount"]):
-                    return [transactions]
+        # Check for tool calls
+        if hasattr(response, 'tool_calls') and response.tool_calls:
+            transactions = []
+            for tool_call in response.tool_calls:
+                if tool_call["name"] == "ParseTransactions":
+                    # The tool receives the raw text; we parse it here
+                    # Since the LLM called the tool, we use manual parsing as the execution
+                    transactions_text = tool_call["args"].get("transactions_text", text)
+                    parsed = self._manual_parse_transactions(transactions_text)
+                    transactions.extend(parsed)
+            
+            if transactions:
+                return transactions
         
         # Fallback: try to parse manually for common patterns
         return self._manual_parse_transactions(text)
     
     def _manual_parse_transactions(self, text: str) -> List[Dict]:
-        """Manual fallback parsing for multiple transactions."""
-        import re
-        
+        """Manual parsing for transactions - used as tool execution."""
         transactions = []
         
         # Split by newlines and commas to get individual transaction strings
-        # First split by newlines, then by commas
         lines = text.split('\n')
         transaction_strings = []
         for line in lines:
@@ -174,4 +180,3 @@ class BalanceHandler:
                     pass
         
         return transactions
-

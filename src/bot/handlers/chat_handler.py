@@ -1,69 +1,106 @@
-"""Handler for the 'chats' channel - task parsing and queries."""
+"""Handler for the 'chats' channel - task management via tool calling."""
 import discord
+from typing import Dict, Any, List, Optional
+from langchain_core.messages import HumanMessage, SystemMessage
+from src.llm.llm_factory import get_llm_with_tools
+from src.llm.tools import CreateTask, UpdateTask, ListTasks, QueryObservation, ALL_CHAT_TOOLS
 from src.agents.task_agent import TaskAgent
 from src.agents.query_agent import QueryAgent
-from src.utils.date_utils import format_date, get_today, get_week_start, get_week_end
+from src.utils.date_utils import format_date, get_today
+
+
+CHAT_SYSTEM_PROMPT = """You are a helpful task management assistant. You help users manage their tasks and answer questions about stored observations.
+
+Today's date is {today}.
+
+You have access to these tools:
+- CreateTask: Create new tasks with description, type (personal/company), and deadline
+- UpdateTask: Modify existing tasks - can update description, type, deadline, and/or status (wip/completed/dropped)
+- ListTasks: Query and list tasks for today, this week, or all time
+- QueryObservation: Answer questions about stored observations (people, places, concepts)
+
+IMPORTANT GUIDELINES:
+1. When a user mentions multiple tasks, call CreateTask once for EACH task
+2. When a user wants to mark a task as done/completed, use UpdateTask with new_status="completed"
+3. When a user wants to cancel/drop a task, use UpdateTask with new_status="dropped"
+4. When a user asks to change task details (deadline, description, type), use UpdateTask with the appropriate fields
+5. When a user asks about their tasks, use ListTasks
+6. When a user asks about a person, place, or concept, use QueryObservation
+7. If the message doesn't require any action, respond conversationally without using tools
+
+For UpdateTask, use search_description to describe the task you're looking for (the system will find it via semantic search).
+Only set the fields you want to change - leave others as null.
+
+Examples of UpdateTask usage:
+- "I finished the Discord bot task" → UpdateTask(search_description="Discord bot", new_status="completed")
+- "Change the deadline for the report to next Friday" → UpdateTask(search_description="report", new_deadline="2025-01-10")
+- "Rename 'buy groceries' to 'buy groceries at Costco'" → UpdateTask(search_description="buy groceries", new_description="buy groceries at Costco")
+- "The meeting is now a personal task" → UpdateTask(search_description="meeting", new_type="personal")
+"""
 
 
 class ChatHandler:
-    """Handler for the chats channel."""
+    """Handler for the chats channel using LLM tool calling."""
     
     def __init__(self):
         self.task_agent = TaskAgent()
         self.query_agent = QueryAgent()
+        # LLM with tools bound
+        self.llm = get_llm_with_tools(ALL_CHAT_TOOLS)
     
-    async def handle_message(self, message: discord.Message) -> str:
-        """Handle a message in the chats channel."""
+    async def handle_message(self, message: discord.Message) -> Optional[str]:
+        """Handle a message in the chats channel using tool calling."""
         content = message.content.strip()
+        user_id = str(message.author.id)
         
-        # Classify intent once using TaskAgent's intent classification
-        intent_result = await self.task_agent.classify_intent(content)
+        # Format system prompt with today's date
+        system_prompt = CHAT_SYSTEM_PROMPT.format(today=format_date(get_today()))
         
-        # Check if it's a query about observations
-        if intent_result and intent_result.get("intent") == "observation_query":
-            response = await self.query_agent.answer_query(content)
-            return response
+        messages = [
+            SystemMessage(content=system_prompt),
+            HumanMessage(content=content),
+        ]
         
-        # Process as task-related message, passing intent_result to avoid duplicate classification
-        # Handle both "task_create", "task_update", and "mixed" intents
-        result = await self.task_agent.process_message(content, str(message.author.id), intent_result)
+        # Single LLM call with tools
+        response = await self.llm.ainvoke(messages)
         
-        if result.get("action") == "query":
-            return self._format_task_list(result.get("tasks", []), result.get("period", "today"))
-        elif result.get("action") == "create":
-            return result.get("message", "Task created")
-        elif result.get("action") == "update":
-            return result.get("message", "Task updated")
-        elif result.get("action") == "duplicate":
-            return result.get("message", "Duplicate task detected")
-        elif result.get("action") == "overlapping":
-            return result.get("message", "Overlapping task detected")
-        elif result.get("message"):
-            # Return message even if action is "none" (e.g., unmatched completions/cancellations)
-            return result.get("message")
-        else:
-            return None  # No action needed
+        # Check if the response contains tool calls
+        if hasattr(response, 'tool_calls') and response.tool_calls:
+            return await self._execute_tool_calls(response.tool_calls, user_id)
+        
+        # No tool calls - return the text response if any
+        if response.content:
+            return response.content
+        
+        return None
     
-    def _format_task_list(self, tasks: list, period: str) -> str:
-        """Format a list of tasks for display."""
-        if not tasks:
-            if period == "today":
-                return f"✅ No incomplete tasks for today ({format_date(get_today())})!"
-            else:
-                week_start = get_week_start()
-                week_end = get_week_end()
-                return f"✅ No incomplete tasks for this week ({format_date(week_start)} to {format_date(week_end)})!"
+    async def _execute_tool_calls(self, tool_calls: List[Dict[str, Any]], user_id: str) -> str:
+        """Execute tool calls and return aggregated response."""
+        messages = []
         
-        if period == "today":
-            message = f"📋 **Tasks for Today ({format_date(get_today())})**\n\n"
-        else:
-            week_start = get_week_start()
-            week_end = get_week_end()
-            message = f"📋 **Tasks for This Week ({format_date(week_start)} to {format_date(week_end)})**\n\n"
+        # Separate task tools from query tools
+        task_tool_calls = []
+        query_tool_calls = []
         
-        for i, task in enumerate(tasks, 1):
-            message += f"{i}. **{task.description}**\n"
-            message += f"   Type: {task.type} | Deadline: {format_date(task.date_deadline)} | Status: {task.status}\n\n"
+        for tool_call in tool_calls:
+            tool_name = tool_call["name"]
+            if tool_name in ["CreateTask", "UpdateTask", "ListTasks"]:
+                task_tool_calls.append(tool_call)
+            elif tool_name == "QueryObservation":
+                query_tool_calls.append(tool_call)
         
-        return message
-
+        # Execute task tool calls
+        if task_tool_calls:
+            result = self.task_agent.execute_tool_calls(task_tool_calls, user_id)
+            if result.get("message"):
+                messages.append(result["message"])
+        
+        # Execute query tool calls
+        for tool_call in query_tool_calls:
+            tool_args = tool_call["args"]
+            question = tool_args.get("question", "")
+            if question:
+                answer = await self.query_agent.answer_query(question)
+                messages.append(answer)
+        
+        return "\n\n".join(messages) if messages else None

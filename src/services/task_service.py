@@ -104,6 +104,59 @@ class TaskService:
         self.supabase.table("tasks").update({"status": status}).eq("id", task_id).execute()
         return self.get_task(task_id)
     
+    def update_task(
+        self,
+        task_id: str,
+        description: Optional[str] = None,
+        task_type: Optional[str] = None,
+        date_deadline: Optional[date] = None,
+        status: Optional[str] = None,
+    ) -> Optional[Task]:
+        """Update task fields. Re-indexes embedding if description changes.
+        
+        Args:
+            task_id: The ID of the task to update
+            description: New description (optional)
+            task_type: New type - personal or company (optional)
+            date_deadline: New deadline date (optional)
+            status: New status - wip, completed, dropped (optional)
+            
+        Returns:
+            Updated Task or None if task not found
+        """
+        # Build update dict with only non-None values
+        updates = {}
+        if description is not None:
+            updates["description"] = description
+        if task_type is not None:
+            updates["type"] = task_type
+        if date_deadline is not None:
+            updates["date_deadline"] = format_date(date_deadline)
+        if status is not None:
+            updates["status"] = status
+        
+        if not updates:
+            return self.get_task(task_id)
+        
+        # Update in Supabase
+        self.supabase.table("tasks").update(updates).eq("id", task_id).execute()
+        
+        # Re-index embedding in Qdrant if description changed
+        if description is not None:
+            embedding = generate_embedding(description)
+            self.qdrant.upsert(
+                collection_name=self.collection_name,
+                points=[
+                    PointStruct(
+                        id=hash(task_id) % (2**63),  # Same hash as create
+                        vector=embedding,
+                        payload={"task_id": task_id, "description": description},
+                    )
+                ],
+            )
+        
+        return self.get_task(task_id)
+    
     def get_tasks_by_date(self, target_date: date) -> List[Task]:
         """Get all tasks with deadline on a specific date."""
         result = self.supabase.table("tasks").select("*").eq("date_deadline", format_date(target_date)).execute()
