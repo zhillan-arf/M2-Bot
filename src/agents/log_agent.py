@@ -6,6 +6,7 @@ from src.llm.prompts import LOG_OBSERVATION_EXTRACTION_PROMPT
 from src.services.log_service import LogService
 from src.utils.date_utils import format_date
 from src.utils.llm_utils import extract_json_from_response
+from src.utils.llm_logger import log_observation_extraction
 from datetime import date
 
 
@@ -42,7 +43,12 @@ class LogAgent:
                         obs_date=log_date,
                     )
                     created_observations.append(obs)
+            
+            # Log the extraction results
+            log_observation_extraction(log_content, created_observations)
             return created_observations
         
+        # Log even when no observations extracted
+        log_observation_extraction(log_content, [])
         return []
 

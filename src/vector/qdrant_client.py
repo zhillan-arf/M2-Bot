@@ -19,10 +19,7 @@ def ensure_collection_exists(collection_name: str, vector_size: int = 1536) -> N
     """Ensure a Qdrant collection exists, create it if it doesn't."""
     client = get_qdrant_client()
     
-    try:
-        client.get_collection(collection_name)
-    except Exception:
-        # Collection doesn't exist, create it
+    if not client.collection_exists(collection_name):
         client.create_collection(
             collection_name=collection_name,
             vectors_config=VectorParams(
@@ -30,4 +27,5 @@ def ensure_collection_exists(collection_name: str, vector_size: int = 1536) -> N
                 distance=Distance.COSINE,
             ),
         )
+        print(f"Created Qdrant collection: {collection_name}")
 

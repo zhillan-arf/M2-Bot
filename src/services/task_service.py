@@ -5,6 +5,7 @@ from src.database.supabase_client import get_supabase_client
 from src.database.models import Task
 from src.utils.nanoid import generate_id
 from src.utils.date_utils import get_today, format_date, format_datetime
+from src.utils.rag_logger import log_task_search
 from src.vector.qdrant_client import ensure_collection_exists
 from src.vector.embeddings import generate_embedding
 from qdrant_client.models import PointStruct
@@ -174,6 +175,9 @@ class TaskService:
                         "task": task,
                         "score": point.score,
                     })
+        
+        # Log the search results for debugging
+        log_task_search(description, similar_tasks)
         
         return similar_tasks
     

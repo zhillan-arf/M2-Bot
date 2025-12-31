@@ -2,6 +2,7 @@
 import discord
 from discord.ext import commands
 import logging
+from collections import OrderedDict
 from src.bot.handlers.chat_handler import ChatHandler
 from src.bot.handlers.log_handler import LogHandler
 from src.bot.handlers.balance_handler import BalanceHandler
@@ -13,6 +14,9 @@ logger = logging.getLogger(__name__)
 class DiscordAssistantBot(commands.Bot):
     """Main Discord bot for task, log, and balance management."""
     
+    # Maximum number of message IDs to track for deduplication
+    MAX_PROCESSED_MESSAGES = 1000
+    
     def __init__(self):
         intents = discord.Intents.default()
         intents.message_content = True
@@ -23,6 +27,10 @@ class DiscordAssistantBot(commands.Bot):
         self.chat_handler = ChatHandler()
         self.log_handler = LogHandler()
         self.balance_handler = BalanceHandler()
+        
+        # Track processed message IDs to prevent duplicate processing
+        # This handles cases where multiple bot instances receive the same message
+        self._processed_messages: OrderedDict[int, bool] = OrderedDict()
     
     async def setup_hook(self):
         """Called when the bot is starting up."""
@@ -38,6 +46,18 @@ class DiscordAssistantBot(commands.Bot):
         # Ignore bot messages
         if message.author.bot:
             return
+        
+        # Check for duplicate message processing (prevents issues with multiple bot instances)
+        if message.id in self._processed_messages:
+            logger.warning(f"Skipping duplicate message processing: {message.id}")
+            return
+        
+        # Mark message as being processed
+        self._processed_messages[message.id] = True
+        
+        # Prune old message IDs to prevent memory growth
+        while len(self._processed_messages) > self.MAX_PROCESSED_MESSAGES:
+            self._processed_messages.popitem(last=False)
         
         # Process commands first
         await self.process_commands(message)
