@@ -7,6 +7,7 @@ from src.llm.prompts import TASK_PARSING_SYSTEM_PROMPT, TASK_DUPLICATE_CHECK_PRO
 from src.services.task_service import TaskService
 from src.utils.date_utils import get_today, format_date
 from src.utils.llm_utils import extract_json_from_response
+from src.utils.llm_logger import log_intent_classification, log_task_parsing, log_duplicate_check
 from datetime import date
 
 
@@ -215,21 +216,19 @@ class TaskAgent:
         content = response.content
         
         result = extract_json_from_response(content)
+        intent_result = {"intent": "other", "period": None}
+        
         if result:
             # Handle case where result might be a list instead of dict
             if isinstance(result, list):
                 if len(result) > 0 and isinstance(result[0], dict):
-                    return result[0]
-                else:
-                    return {"intent": "other", "period": None}
+                    intent_result = result[0]
             elif isinstance(result, dict):
-                return result
-            else:
-                # Result is not a dict or list (might be a string or other type)
-                return {"intent": "other", "period": None}
+                intent_result = result
         
-        # Fallback: default to "other" if parsing fails
-        return {"intent": "other", "period": None}
+        # Log the intent classification
+        log_intent_classification(message, intent_result)
+        return intent_result
     
     async def _parse_task(self, message: str) -> List[Dict[str, Any]]:
         """Use LLM to parse tasks from message. Returns a list of task operations."""
@@ -242,6 +241,8 @@ class TaskAgent:
         content = response.content
         
         result = extract_json_from_response(content)
+        parsed_tasks = []
+        
         if result:
             # Expect a list of task operations
             if isinstance(result, list):
@@ -259,13 +260,34 @@ class TaskAgent:
                         elif task_op.get("action") == "update":
                             if task_op.get("task_id") or task_op.get("description"):
                                 valid_tasks.append(task_op)
-                return valid_tasks
+                
+                # Deduplicate tasks to avoid duplicate RAG searches
+                # Key: (action, description, status) for updates, (action, description) for creates
+                seen = set()
+                deduplicated_tasks = []
+                for task_op in valid_tasks:
+                    action = task_op.get("action")
+                    description = task_op.get("description", "").strip().lower()
+                    status = task_op.get("status", "")
+                    
+                    if action == "update":
+                        key = (action, description, status)
+                    else:
+                        key = (action, description)
+                    
+                    if key not in seen:
+                        seen.add(key)
+                        deduplicated_tasks.append(task_op)
+                
+                parsed_tasks = deduplicated_tasks
             elif isinstance(result, dict):
                 # Legacy single-task format - convert to list
                 if result.get("action") in ["create", "update", "none"]:
-                    return [result]
+                    parsed_tasks = [result]
         
-        return []
+        # Log the task parsing result
+        log_task_parsing(message, parsed_tasks)
+        return parsed_tasks
     
     async def _check_duplicate(self, task1: str, task2: str) -> Dict[str, Any]:
         """Check if two tasks are duplicates or overlapping."""
@@ -288,20 +310,22 @@ class TaskAgent:
         content = response.content
         
         result = extract_json_from_response(content)
+        check_result = {"relationship": "different", "merge_suggestion": None, "reason": "Could not parse"}
+        
         if result:
             # Handle case where result might be a list instead of dict
             if isinstance(result, list):
                 if len(result) > 0 and isinstance(result[0], dict):
-                    return result[0]
-                else:
-                    return {"relationship": "different", "merge_suggestion": None, "reason": "Could not parse"}
+                    check_result = result[0]
             elif isinstance(result, dict):
-                return result
+                check_result = result
             else:
                 # Result is not a dict or list (might be a string or other type)
-                return {"relationship": "different", "merge_suggestion": None, "reason": "Invalid response format"}
+                check_result = {"relationship": "different", "merge_suggestion": None, "reason": "Invalid response format"}
         
-        return {"relationship": "different", "merge_suggestion": None, "reason": "Could not parse"}
+        # Log the duplicate check result
+        log_duplicate_check(task1, task2, check_result)
+        return check_result
     
     async def _handle_task_query(self, message: str, period: str = "today", user_id: Optional[str] = None) -> Dict[str, Any]:
         """Handle queries about tasks.

@@ -3,6 +3,10 @@ import sys
 import os
 from pathlib import Path
 
+# Fix Windows console encoding for emoji support
+if sys.platform == "win32":
+    sys.stdout.reconfigure(encoding='utf-8')
+
 # Add project root to Python path
 project_root = Path(__file__).parent
 if str(project_root) not in sys.path:

@@ -30,3 +30,8 @@ dist/
 build/
 *.egg-info/
 
+# Debug logs
+logs/
+
+# Bot lock file (prevents multiple instances)
+.bot.lock

@@ -5,6 +5,7 @@ from src.database.supabase_client import get_supabase_client
 from src.database.models import Log, Observation
 from src.utils.nanoid import generate_id
 from src.utils.date_utils import format_date
+from src.utils.rag_logger import log_observation_search
 from src.vector.qdrant_client import ensure_collection_exists, get_qdrant_client
 from src.vector.embeddings import generate_embedding
 from qdrant_client.models import PointStruct
@@ -169,6 +170,9 @@ class LogService:
                     "description": obs_data.get("description"),
                     "score": point.score,
                 })
+        
+        # Log the search results for debugging
+        log_observation_search(query, observations)
         
         return observations
     
