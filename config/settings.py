@@ -17,6 +17,9 @@ class Settings:
     # Discord Configuration
     DISCORD_BOT_TOKEN: str = os.getenv("DISCORD_BOT_TOKEN", "")
     
+    # Telegram Configuration
+    TELEGRAM_BOT_TOKEN: str = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    
     # OpenAI Configuration
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
     
@@ -41,17 +44,34 @@ class Settings:
     
     @classmethod
     def validate(cls) -> None:
-        """Validate that all required settings are present."""
-        required = [
-            "DISCORD_BOT_TOKEN",
+        """Validate that all required settings are present.
+        
+        At least one bot token (Discord or Telegram) must be configured.
+        """
+        # Core services are always required
+        core_required = [
             "OPENAI_API_KEY",
             "SUPABASE_URL",
             "SUPABASE_KEY",
             "QDRANT_URL",
         ]
-        missing = [key for key in required if not getattr(cls, key)]
+        missing = [key for key in core_required if not getattr(cls, key)]
         if missing:
             raise ValueError(f"Missing required environment variables: {', '.join(missing)}")
+        
+        # At least one bot token must be present
+        if not cls.DISCORD_BOT_TOKEN and not cls.TELEGRAM_BOT_TOKEN:
+            raise ValueError("At least one bot token must be configured: DISCORD_BOT_TOKEN or TELEGRAM_BOT_TOKEN")
+    
+    @classmethod
+    def has_discord(cls) -> bool:
+        """Check if Discord bot is configured."""
+        return bool(cls.DISCORD_BOT_TOKEN)
+    
+    @classmethod
+    def has_telegram(cls) -> bool:
+        """Check if Telegram bot is configured."""
+        return bool(cls.TELEGRAM_BOT_TOKEN)
 
 
 settings = Settings()

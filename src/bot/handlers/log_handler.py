@@ -1,4 +1,7 @@
-"""Handler for the 'logs' channel - log parsing and observation extraction."""
+"""Handler for log parsing and observation extraction.
+
+This handler is platform-agnostic and works with both Discord and Telegram.
+"""
 from typing import Dict, Optional
 from src.agents.log_agent import LogAgent
 from src.services.log_service import LogService
@@ -6,16 +9,27 @@ from src.utils.date_utils import extract_date_from_log_start, format_date, get_t
 
 
 class LogHandler:
-    """Handler for the logs channel."""
+    """Handler for log parsing and observation extraction.
+    
+    Platform-agnostic: works with both Discord and Telegram.
+    """
     
     def __init__(self):
         self.log_agent = LogAgent()
         self.log_service = LogService()
         self.active_logs: Dict[str, Dict] = {}  # user_id -> {date, content}
     
-    async def handle_message(self, message, user_id: str) -> Optional[str]:
-        """Handle a message in the logs channel."""
-        content = message.content.strip()
+    async def handle_message(self, content: str, user_id: str) -> Optional[str]:
+        """Handle a log message.
+        
+        Args:
+            content: The message text
+            user_id: The unified user ID
+            
+        Returns:
+            Response message or None
+        """
+        content = content.strip()
         content_upper = content.upper()
         
         # Check for LOG-START or LOGS-START anywhere in the message

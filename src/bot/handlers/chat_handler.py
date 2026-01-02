@@ -1,5 +1,7 @@
-"""Handler for the 'chats' channel - task management via tool calling."""
-import discord
+"""Handler for chat/task management via tool calling.
+
+This handler is platform-agnostic and works with both Discord and Telegram.
+"""
 from typing import Dict, Any, List, Optional
 from langchain_core.messages import HumanMessage, SystemMessage
 from src.llm.llm_factory import get_llm_with_tools
@@ -40,7 +42,10 @@ Examples of UpdateTask usage:
 
 
 class ChatHandler:
-    """Handler for the chats channel using LLM tool calling."""
+    """Handler for chat/task management using LLM tool calling.
+    
+    Platform-agnostic: works with both Discord and Telegram.
+    """
     
     def __init__(self):
         self.task_agent = TaskAgent()
@@ -48,10 +53,17 @@ class ChatHandler:
         # LLM with tools bound
         self.llm = get_llm_with_tools(ALL_CHAT_TOOLS)
     
-    async def handle_message(self, message: discord.Message) -> Optional[str]:
-        """Handle a message in the chats channel using tool calling."""
-        content = message.content.strip()
-        user_id = str(message.author.id)
+    async def handle_message(self, content: str, user_id: str) -> Optional[str]:
+        """Handle a chat message using tool calling.
+        
+        Args:
+            content: The message text
+            user_id: The unified user ID
+            
+        Returns:
+            Response message or None
+        """
+        content = content.strip()
         
         # Format system prompt with today's date
         system_prompt = CHAT_SYSTEM_PROMPT.format(today=format_date(get_today()))

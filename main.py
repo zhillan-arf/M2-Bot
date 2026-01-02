@@ -1,4 +1,4 @@
-"""Main entry point for the Discord Assistant Bot."""
+"""Main entry point for the Multi-Platform Assistant Bot (Discord + Telegram)."""
 import warnings
 
 # Suppress Pydantic V1 compatibility warning from langchain on Python 3.14+
@@ -16,8 +16,6 @@ project_root = Path(__file__).parent
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
-from src.bot.discord_bot import DiscordAssistantBot
-from src.bot.scheduler import ReminderScheduler
 from config.settings import settings
 
 # Configure logging
@@ -92,7 +90,7 @@ def check_single_instance():
 
 
 async def main():
-    """Main function to run the bot."""
+    """Main function to run the bot(s)."""
     try:
         # Check for existing bot instance FIRST
         check_single_instance()
@@ -100,21 +98,69 @@ async def main():
         # Validate settings
         settings.validate()
         
-        # Create bot instance
-        bot = DiscordAssistantBot()
+        discord_bot = None
+        telegram_bot = None
+        scheduler = None
         
-        # Create and start scheduler
-        scheduler = ReminderScheduler(bot)
-        scheduler.start()
+        # Initialize Discord bot if configured
+        if settings.has_discord():
+            from src.bot.discord_bot import DiscordAssistantBot
+            discord_bot = DiscordAssistantBot()
+            logger.info("Discord bot initialized")
         
-        # Run bot
+        # Initialize Telegram bot if configured
+        if settings.has_telegram():
+            from src.bot.telegram_bot import TelegramAssistantBot
+            telegram_bot = TelegramAssistantBot()
+            logger.info("Telegram bot initialized")
+        
+        # Create and start scheduler (uses Discord bot for reminders if available)
+        if discord_bot:
+            from src.bot.scheduler import ReminderScheduler
+            scheduler = ReminderScheduler(discord_bot, telegram_bot)
+            scheduler.start()
+        
+        # Build list of bot tasks
+        tasks = []
+        
+        if discord_bot:
+            async def run_discord():
+                try:
+                    await discord_bot.start(settings.DISCORD_BOT_TOKEN)
+                except asyncio.CancelledError:
+                    logger.info("Discord bot task cancelled")
+            tasks.append(run_discord())
+        
+        if telegram_bot:
+            async def run_telegram():
+                try:
+                    await telegram_bot.start()
+                    # Keep running until cancelled
+                    while True:
+                        await asyncio.sleep(1)
+                except asyncio.CancelledError:
+                    logger.info("Telegram bot task cancelled")
+            tasks.append(run_telegram())
+        
+        if not tasks:
+            logger.error("No bots configured. Set DISCORD_BOT_TOKEN and/or TELEGRAM_BOT_TOKEN.")
+            sys.exit(1)
+        
+        # Run all bots concurrently
         try:
-            await bot.start(settings.DISCORD_BOT_TOKEN)
+            logger.info(f"Starting {len(tasks)} bot(s)...")
+            await asyncio.gather(*tasks)
         except KeyboardInterrupt:
             logger.info("Received interrupt signal")
         finally:
-            scheduler.stop()
-            await bot.close()
+            # Cleanup
+            if scheduler:
+                scheduler.stop()
+            if telegram_bot:
+                await telegram_bot.stop()
+            if discord_bot:
+                await discord_bot.close()
+            logger.info("All bots stopped")
     
     except Exception as e:
         logger.error(f"Fatal error: {e}", exc_info=True)
@@ -122,5 +168,8 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        logger.info("Shutdown complete")
 

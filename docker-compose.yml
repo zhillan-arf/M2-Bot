@@ -1,0 +1,20 @@
+# Docker Compose for local development/testing
+# For production on Zeabur, use the Dockerfile directly
+
+version: '3.8'
+
+services:
+  bot:
+    build: .
+    container_name: m2-assistant-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Override timezone if needed
+      - TZ=${TIMEZONE:-Asia/Jakarta}
+    # No ports needed - bot connects outbound to Discord/Telegram APIs
+    # Uncomment for debugging:
+    # volumes:
+    #   - ./bot.log:/app/bot.log
+

@@ -1,4 +1,7 @@
-"""Handler for the 'balances' channel - transaction parsing via tool calling."""
+"""Handler for transaction parsing via tool calling.
+
+This handler is platform-agnostic and works with both Discord and Telegram.
+"""
 import re
 from typing import Dict, List, Optional
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -22,16 +25,27 @@ Handle "k" (thousands) and other common abbreviations. Amounts should be integer
 
 
 class BalanceHandler:
-    """Handler for the balances channel using LLM tool calling."""
+    """Handler for transaction/balance management using LLM tool calling.
+    
+    Platform-agnostic: works with both Discord and Telegram.
+    """
     
     def __init__(self):
         self.balance_service = BalanceService()
         self.llm = get_llm_with_tools([ParseTransactions])
         self.active_balances: Dict[str, Dict] = {}  # user_id -> {date, transactions}
     
-    async def handle_message(self, message, user_id: str) -> Optional[str]:
-        """Handle a message in the balances channel."""
-        content = message.content.strip()
+    async def handle_message(self, content: str, user_id: str) -> Optional[str]:
+        """Handle a balance/transaction message.
+        
+        Args:
+            content: The message text
+            user_id: The unified user ID
+            
+        Returns:
+            Response message or None
+        """
+        content = content.strip()
         content_upper = content.upper()
         
         # Check for BALANCE-START or BALANCES-START anywhere in the message

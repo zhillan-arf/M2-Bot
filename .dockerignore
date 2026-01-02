@@ -1,0 +1,61 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv
+venv
+ENV
+env
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+.cursor
+
+# Logs and local files
+*.log
+bot.log
+.bot.lock
+
+# Environment (secrets should be passed via env vars)
+.env
+.env.*
+!.env.example
+
+# Docker
+Dockerfile
+docker-compose*.yml
+.docker
+
+# Documentation and misc
+*.md
+!README.md
+LICENSE
+.editorconfig
+
+# Test files
+tests
+test_*
+*_test.py
+pytest.ini
+.pytest_cache
+.coverage
+htmlcov
+
+# Build artifacts
+dist
+build
+*.egg-info
+
+# OS files
+.DS_Store
+Thumbs.db
+

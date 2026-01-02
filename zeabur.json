@@ -1,0 +1,57 @@
+{
+  "$schema": "https://schema.zeabur.app/template.json",
+  "build": {
+    "type": "dockerfile",
+    "dockerfile": "Dockerfile"
+  },
+  "start": {
+    "command": "uv run python main.py"
+  },
+  "env": {
+    "DISCORD_BOT_TOKEN": {
+      "description": "Discord Bot Token (optional if using Telegram)",
+      "required": false
+    },
+    "TELEGRAM_BOT_TOKEN": {
+      "description": "Telegram Bot Token (optional if using Discord)",
+      "required": false
+    },
+    "OPENAI_API_KEY": {
+      "description": "OpenAI API Key for LLM",
+      "required": true
+    },
+    "SUPABASE_URL": {
+      "description": "Supabase Project URL",
+      "required": true
+    },
+    "SUPABASE_KEY": {
+      "description": "Supabase Anon/Service Key",
+      "required": true
+    },
+    "QDRANT_URL": {
+      "description": "Qdrant Cloud URL",
+      "required": true
+    },
+    "QDRANT_API_KEY": {
+      "description": "Qdrant API Key",
+      "required": false
+    },
+    "LLM_PROVIDER": {
+      "description": "LLM Provider (openai or local)",
+      "default": "openai"
+    },
+    "LLM_MODEL": {
+      "description": "LLM Model name",
+      "default": "gpt-4o-mini"
+    },
+    "EMBEDDING_MODEL": {
+      "description": "Embedding model name",
+      "default": "text-embedding-3-small"
+    },
+    "TIMEZONE": {
+      "description": "Timezone for reminders",
+      "default": "Asia/Jakarta"
+    }
+  }
+}
+
