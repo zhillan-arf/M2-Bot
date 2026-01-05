@@ -9,6 +9,7 @@ from src.llm.tools import CreateTask, UpdateTask, ListTasks, QueryObservation, A
 from src.agents.task_agent import TaskAgent
 from src.agents.query_agent import QueryAgent
 from src.utils.date_utils import format_date, get_today
+from src.utils.response_utils import strip_thinking_tokens
 
 
 CHAT_SYSTEM_PROMPT = """You are a helpful task management assistant. You help users manage their tasks and answer questions about stored observations.
@@ -82,7 +83,8 @@ class ChatHandler:
         
         # No tool calls - return the text response if any
         if response.content:
-            return response.content
+            # Strip DeepSeek-R1 <think> tokens if present
+            return strip_thinking_tokens(response.content)
         
         return None
     
