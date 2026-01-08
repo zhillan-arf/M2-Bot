@@ -1,0 +1,112 @@
+# Test fixtures for vector search stage
+stage: vector_search
+description: "Test Qdrant filter combinations and search behavior"
+service: news
+
+test_cases:
+  - id: week_indonesian
+    name: "Week's news in Indonesian"
+    input:
+      topics: ["ekonomi Indonesia"]
+      time_scope: "week"
+      language: "id"
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+      all_results_language: "id"
+
+  - id: week_english
+    name: "Week's news in English"
+    input:
+      topics: ["Indonesian economy"]
+      time_scope: "week"
+      language: "en"
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+      all_results_language: "en"
+
+  - id: week_all_languages
+    name: "Week's news in all languages"
+    input:
+      topics: ["ekonomi"]
+      time_scope: "week"
+      language: "all"
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+
+  - id: today_news
+    name: "Today's news only"
+    input:
+      topics: ["berita terkini"]
+      time_scope: "today"
+      language: "id"
+      limit: 5
+    expected:
+      min_results: 0
+      max_results: 5
+
+  - id: custom_3_days
+    name: "Custom 3 days range"
+    input:
+      topics: ["berita"]
+      time_scope: "custom"
+      days_back: 3
+      language: "id"
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+
+  - id: entity_filter_person
+    name: "Filter by person entity"
+    input:
+      topics: ["kebijakan pemerintah"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Jokowi"]
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+      # Note: entity filter uses OR logic so may not always find exact match
+
+  - id: entity_filter_location
+    name: "Filter by location entity"
+    input:
+      topics: ["berita daerah"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Jakarta"]
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+
+  - id: multiple_topics
+    name: "Multiple search topics"
+    input:
+      topics:
+        - "inflasi"
+        - "suku bunga"
+        - "Bank Indonesia"
+      time_scope: "week"
+      language: "id"
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+
+  - id: limit_respected
+    name: "Limit is respected"
+    input:
+      topics: ["berita"]
+      time_scope: "week"
+      language: "all"
+      limit: 3
+    expected:
+      max_results: 3

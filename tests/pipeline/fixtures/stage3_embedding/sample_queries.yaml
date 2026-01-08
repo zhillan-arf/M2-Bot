@@ -1,0 +1,56 @@
+# Test fixtures for embedding generation stage
+stage: embedding_generation
+description: "Test embedding generation with various query formats"
+service: news
+
+test_cases:
+  - id: basic_single_topic
+    name: "Basic single topic query"
+    input:
+      topics: ["ekonomi Indonesia"]
+    expected:
+      embedding_dimensions: 1024
+      query_contains: "ekonomi Indonesia"
+
+  - id: multi_topic
+    name: "Multiple topics combined"
+    input:
+      topics: ["RAPBN 2026", "masalah anggaran", "keterlambatan"]
+    expected:
+      embedding_dimensions: 1024
+      query_contains: "RAPBN 2026 masalah anggaran keterlambatan"
+
+  - id: english_query
+    name: "English language query"
+    input:
+      topics: ["Indonesian economy", "inflation rates"]
+    expected:
+      embedding_dimensions: 1024
+      query_contains: "Indonesian economy inflation rates"
+
+  - id: unicode_query
+    name: "Query with unicode characters"
+    input:
+      topics: ["kebijakan Jokowi tahun 2025"]
+    expected:
+      embedding_dimensions: 1024
+
+  - id: long_query
+    name: "Long query with many topics"
+    input:
+      topics:
+        - "perkembangan ekonomi"
+        - "inflasi"
+        - "suku bunga Bank Indonesia"
+        - "nilai tukar rupiah"
+        - "investasi asing"
+    expected:
+      embedding_dimensions: 1024
+
+  - id: special_characters
+    name: "Query with special characters"
+    input:
+      topics: ["COVID-19", "pandemi 2020-2021"]
+    expected:
+      embedding_dimensions: 1024
+      query_contains: "COVID-19"

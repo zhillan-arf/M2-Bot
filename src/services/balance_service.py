@@ -1,7 +1,7 @@
 """Balance service for managing financial transactions."""
 from datetime import date
 from typing import List, Dict, Any
-from src.database.supabase_client import get_supabase_client
+from src.database.db_factory import get_db_client
 from src.database.models import Transaction
 from src.utils.nanoid import generate_id
 from src.utils.date_utils import format_date
@@ -11,7 +11,7 @@ class BalanceService:
     """Service for managing financial transactions."""
     
     def __init__(self):
-        self.supabase = get_supabase_client()
+        self.db = get_db_client()
     
     def create_transaction(
         self,
@@ -31,7 +31,7 @@ class BalanceService:
             amount=amount,
         )
         
-        self.supabase.table("transactions").insert({
+        self.db.table("transactions").insert({
             "id": transaction_id,
             "date_created": format_date(transaction_date),
             "description": description,
@@ -44,7 +44,7 @@ class BalanceService:
     def get_transactions_by_date(self, target_date: date) -> List[Transaction]:
         """Get all transactions for a specific date."""
         result = (
-            self.supabase.table("transactions")
+            self.db.table("transactions")
             .select("*")
             .eq("date_created", format_date(target_date))
             .execute()

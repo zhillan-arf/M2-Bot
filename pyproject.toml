@@ -18,6 +18,10 @@ dependencies = [
     "pydantic>=2.5.0",
     "nanoid>=2.0.0",
     "openai>=1.10.0",
+    # On-premise database support
+    "psycopg2-binary>=2.9.0",
+    "sqlalchemy>=2.0.0",
+    "alembic>=1.13.0",
 ]
 
 [build-system]

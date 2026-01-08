@@ -1,6 +1,8 @@
 """Main Discord bot implementation."""
+import asyncio
 import discord
 from discord.ext import commands
+from discord.errors import HTTPException, DiscordServerError
 import logging
 from collections import OrderedDict
 from src.bot.handlers.chat_handler import ChatHandler
@@ -10,6 +12,66 @@ from src.services.user_service import UserService
 from config.settings import settings
 
 logger = logging.getLogger(__name__)
+
+# Retry configuration
+MAX_RETRIES = 3
+INITIAL_RETRY_DELAY = 1.0  # seconds
+
+
+async def send_with_retry(
+    channel: discord.abc.Messageable,
+    content: str,
+    max_retries: int = MAX_RETRIES,
+) -> bool:
+    """Send a message with retry logic for transient Discord API failures.
+
+    Args:
+        channel: The Discord channel to send to
+        content: The message content
+        max_retries: Maximum number of retry attempts
+
+    Returns:
+        True if message was sent successfully, False otherwise
+    """
+    delay = INITIAL_RETRY_DELAY
+
+    for attempt in range(max_retries + 1):
+        try:
+            await channel.send(content)
+            return True
+        except DiscordServerError as e:
+            # 5xx errors - Discord server issues, retry
+            if attempt < max_retries:
+                logger.warning(
+                    f"Discord server error on attempt {attempt + 1}/{max_retries + 1}: {e}. "
+                    f"Retrying in {delay}s..."
+                )
+                await asyncio.sleep(delay)
+                delay *= 2  # Exponential backoff
+            else:
+                logger.error(f"Failed to send message after {max_retries + 1} attempts: {e}")
+                raise
+        except HTTPException as e:
+            # Check if it's a rate limit or server error
+            if e.status >= 500 or e.status == 429:
+                if attempt < max_retries:
+                    # For rate limits, use retry_after if available
+                    wait_time = getattr(e, 'retry_after', delay)
+                    logger.warning(
+                        f"Discord HTTP error {e.status} on attempt {attempt + 1}/{max_retries + 1}. "
+                        f"Retrying in {wait_time}s..."
+                    )
+                    await asyncio.sleep(wait_time)
+                    delay *= 2
+                else:
+                    logger.error(f"Failed to send message after {max_retries + 1} attempts: {e}")
+                    raise
+            else:
+                # 4xx errors (except rate limit) are not retryable
+                logger.error(f"Discord HTTP error (non-retryable): {e}")
+                raise
+
+    return False
 
 
 class DiscordAssistantBot(commands.Bot):
@@ -118,21 +180,29 @@ class DiscordAssistantBot(commands.Bot):
                 if channel_name == "chats":
                     response = await self.chat_handler.handle_message(message.content, user_id)
                     if response:
-                        await message.channel.send(response)
-                
+                        await send_with_retry(message.channel, response)
+
                 elif channel_name == "logs":
                     response = await self.log_handler.handle_message(message.content, user_id)
                     if response:
-                        await message.channel.send(response)
-                
+                        await send_with_retry(message.channel, response)
+
                 elif channel_name == "balances":
                     response = await self.balance_handler.handle_message(message.content, user_id)
                     if response:
-                        await message.channel.send(response)
-            
+                        await send_with_retry(message.channel, response)
+
+            except (HTTPException, DiscordServerError) as e:
+                # If all retries failed, try one simple error message
+                logger.error(f"Discord API error after retries: {e}", exc_info=True)
+                try:
+                    await message.channel.send("❌ Network error. Please try again in a moment.")
+                except Exception:
+                    pass  # If even this fails, we can't do much
+
             except Exception as e:
                 logger.error(f"Error handling message: {e}", exc_info=True)
-                await message.channel.send(f"❌ An error occurred: {str(e)}")
+                await send_with_retry(message.channel, f"❌ An error occurred: {str(e)}")
     
     async def send_reminder(self, channel: discord.TextChannel, message: str):
         """Send a reminder message to a channel."""

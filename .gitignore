@@ -11,6 +11,8 @@ ENV/
 
 # Environment variables
 .env
+env.example/
+.ssh.config
 
 # IDE
 .vscode/
@@ -35,3 +37,9 @@ logs/
 
 # Bot lock file (prevents multiple instances)
 .bot.lock
+
+# Pipeline test outputs
+tests/pipeline/outputs/
+
+# Claude
+.claude

@@ -6,7 +6,7 @@ import logging
 from typing import Optional, TYPE_CHECKING
 from config.settings import settings
 from src.services.reminder_service import ReminderService
-from src.database.supabase_client import get_supabase_client
+from src.database.db_factory import get_db_client
 
 if TYPE_CHECKING:
     from src.bot.telegram_bot import TelegramAssistantBot
@@ -22,7 +22,7 @@ class ReminderScheduler:
         self.telegram_bot = telegram_bot
         self.scheduler = AsyncIOScheduler(timezone=settings.TIMEZONE)
         self.reminder_service = ReminderService()
-        self.supabase = get_supabase_client()
+        self.db = get_db_client()
     
     def start(self):
         """Start the scheduler with all reminder jobs."""
@@ -56,7 +56,7 @@ class ReminderScheduler:
             Dict with 'discord' and 'telegram' keys containing platform user IDs
         """
         result = (
-            self.supabase.table("user_platforms")
+            self.db.table("user_platforms")
             .select("platform, platform_user_id")
             .eq("user_id", unified_user_id)
             .execute()

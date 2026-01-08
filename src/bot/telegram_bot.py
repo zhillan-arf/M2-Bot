@@ -1,7 +1,10 @@
 """Main Telegram bot implementation."""
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 from enum import Enum, auto
 from telegram import Update
+from telegram.error import TimedOut, NetworkError
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -16,6 +19,95 @@ from src.services.user_service import UserService
 from config.settings import settings
 
 logger = logging.getLogger(__name__)
+
+# Retry configuration
+MAX_RETRIES = 3
+INITIAL_RETRY_DELAY = 1.0  # seconds
+
+
+async def send_with_retry(
+    message,
+    text: str,
+    max_retries: int = MAX_RETRIES,
+    parse_mode: str = None,
+) -> bool:
+    """Send a message with retry logic for transient network failures.
+
+    Args:
+        message: The Telegram message object to reply to
+        text: The text to send
+        max_retries: Maximum number of retry attempts
+        parse_mode: Optional parse mode (e.g., "Markdown")
+
+    Returns:
+        True if message was sent successfully, False otherwise
+    """
+    delay = INITIAL_RETRY_DELAY
+
+    for attempt in range(max_retries + 1):
+        try:
+            await message.reply_text(text, parse_mode=parse_mode)
+            return True
+        except TimedOut as e:
+            if attempt < max_retries:
+                logger.warning(
+                    f"Telegram timeout on attempt {attempt + 1}/{max_retries + 1}, "
+                    f"retrying in {delay}s..."
+                )
+                await asyncio.sleep(delay)
+                delay *= 2  # Exponential backoff
+            else:
+                logger.error(f"Failed to send message after {max_retries + 1} attempts: {e}")
+                raise
+        except NetworkError as e:
+            if attempt < max_retries:
+                logger.warning(
+                    f"Network error on attempt {attempt + 1}/{max_retries + 1}, "
+                    f"retrying in {delay}s..."
+                )
+                await asyncio.sleep(delay)
+                delay *= 2
+            else:
+                logger.error(f"Failed to send message after {max_retries + 1} attempts: {e}")
+                raise
+
+    return False
+
+
+@asynccontextmanager
+async def typing_action(chat):
+    """Context manager that maintains typing indicator during async operations.
+    
+    Telegram's typing action expires after ~5 seconds, so we need to
+    keep sending it periodically for longer operations like news search.
+    """
+    stop_typing = asyncio.Event()
+    
+    async def keep_typing():
+        while not stop_typing.is_set():
+            try:
+                await chat.send_action("typing")
+            except Exception:
+                pass  # Ignore errors, just keep trying
+            # Wait 4 seconds before sending again (action expires at ~5s)
+            try:
+                await asyncio.wait_for(stop_typing.wait(), timeout=4.0)
+            except asyncio.TimeoutError:
+                continue
+    
+    # Start the typing task
+    typing_task = asyncio.create_task(keep_typing())
+    
+    try:
+        yield
+    finally:
+        # Signal the typing task to stop
+        stop_typing.set()
+        # Wait for it to finish
+        try:
+            await asyncio.wait_for(typing_task, timeout=1.0)
+        except asyncio.TimeoutError:
+            typing_task.cancel()
 
 
 class Mode(Enum):
@@ -245,33 +337,45 @@ Once linked, your tasks, logs, and balances sync across platforms!
         user_id = self._get_user_id(telegram_user_id)
         mode = self._get_mode(telegram_user_id)
         content = update.message.text
-        
-        # Send typing action
-        await update.message.chat.send_action("typing")
-        
-        try:
-            if mode == Mode.CHAT:
-                response = await self.chat_handler.handle_message(content, user_id)
-            elif mode == Mode.LOG:
-                response = await self.log_handler.handle_message(content, user_id)
-            elif mode == Mode.BALANCE:
-                response = await self.balance_handler.handle_message(content, user_id)
-            else:
-                response = None
-            
-            if response:
-                # Telegram has a 4096 character limit per message
-                if len(response) > 4000:
-                    # Split long messages
-                    chunks = [response[i:i+4000] for i in range(0, len(response), 4000)]
-                    for chunk in chunks:
-                        await update.message.reply_text(chunk)
+
+        # Show typing indicator while processing (keeps active during long operations)
+        async with typing_action(update.message.chat):
+            try:
+                if mode == Mode.CHAT:
+                    response = await self.chat_handler.handle_message(content, user_id)
+                elif mode == Mode.LOG:
+                    response = await self.log_handler.handle_message(content, user_id)
+                elif mode == Mode.BALANCE:
+                    response = await self.balance_handler.handle_message(content, user_id)
                 else:
-                    await update.message.reply_text(response)
-        
-        except Exception as e:
-            logger.error(f"Error handling message: {e}", exc_info=True)
-            await update.message.reply_text(f"❌ An error occurred: {str(e)}")
+                    response = None
+
+                if response:
+                    # Telegram has a 4096 character limit per message
+                    if len(response) > 4000:
+                        # Split long messages
+                        chunks = [response[i:i+4000] for i in range(0, len(response), 4000)]
+                        for chunk in chunks:
+                            await send_with_retry(update.message, chunk)
+                    else:
+                        await send_with_retry(update.message, response)
+
+            except (TimedOut, NetworkError) as e:
+                # If all retries failed, inform the user with a simple message
+                logger.error(f"Network error after retries: {e}", exc_info=True)
+                try:
+                    await update.message.reply_text(
+                        "❌ Network timeout. Please try again in a moment."
+                    )
+                except Exception:
+                    pass  # If even this fails, we can't do much
+
+            except Exception as e:
+                logger.error(f"Error handling message: {e}", exc_info=True)
+                await send_with_retry(
+                    update.message,
+                    f"❌ An error occurred: {str(e)}"
+                )
     
     async def start(self):
         """Start the bot (non-blocking, for use with asyncio)."""
@@ -282,8 +386,10 @@ Once linked, your tasks, logs, and balances sync across platforms!
     
     async def stop(self):
         """Stop the bot gracefully."""
-        await self.application.updater.stop()
-        await self.application.stop()
+        if self.application.updater and self.application.updater.running:
+            await self.application.updater.stop()
+        if self.application.running:
+            await self.application.stop()
         await self.application.shutdown()
         logger.info("Telegram bot stopped")
 

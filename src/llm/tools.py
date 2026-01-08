@@ -1,5 +1,5 @@
 """Tool definitions for LLM tool calling."""
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -69,9 +69,45 @@ class Transaction(BaseModel):
     amount: int = Field(description="Amount in rupiah (integer)")
 
 
+class SearchNews(BaseModel):
+    """Search for news articles with multi-faceted filtering.
+
+    Use this when the user asks about news, current events, or what's happening.
+    Supports multiple topics, entity filtering, statement extraction, and language filtering.
+    The user must specify at least one topic - reject if no topic given.
+    """
+    topics: List[str] = Field(
+        description="List of topics to search for. Extract ALL relevant aspects from the query (e.g., ['RAPBN 2026', 'masalah anggaran', 'keterlambatan']). Each topic should be specific enough to search."
+    )
+    entities: Optional[List[str]] = Field(
+        default=None,
+        description="Person, organization, or location names to filter by (e.g., ['Purbaya', 'DPR', 'Tangerang Selatan', 'Jakarta']). Use when user asks about specific people, organizations, cities, regions, or places."
+    )
+    time_scope: Literal["today", "week", "custom"] = Field(
+        default="today",
+        description="Time range: 'today' for today's news, 'week' for last 7 days, 'custom' to use days_back parameter."
+    )
+    days_back: Optional[int] = Field(
+        default=None,
+        description="Custom number of days to search back (1-30). Only used when time_scope='custom'."
+    )
+    language: Literal["id", "en", "all"] = Field(
+        default="id",
+        description="Language filter: 'id' for Indonesian (default), 'en' for English, 'all' for both."
+    )
+    extract_statements: bool = Field(
+        default=False,
+        description="Set to True when user asks for quotes, statements, comments, or 'what did X say about Y'."
+    )
+    original_query: str = Field(
+        description="The user's original question verbatim - this helps provide better summarization."
+    )
+
+
 # List of all tools for binding to LLM
 TASK_TOOLS = [CreateTask, UpdateTask, ListTasks]
 QUERY_TOOLS = [QueryObservation]
+NEWS_TOOLS = [SearchNews]
 BALANCE_TOOLS = [ParseTransactions]
-ALL_CHAT_TOOLS = TASK_TOOLS + QUERY_TOOLS
+ALL_CHAT_TOOLS = TASK_TOOLS + QUERY_TOOLS + NEWS_TOOLS
 

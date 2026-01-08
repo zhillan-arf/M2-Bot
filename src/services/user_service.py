@@ -2,7 +2,7 @@
 import secrets
 from datetime import datetime, timedelta
 from typing import Optional, Literal
-from src.database.supabase_client import get_supabase_client
+from src.database.db_factory import get_db_client
 from src.utils.nanoid import generate_id
 
 Platform = Literal["discord", "telegram"]
@@ -15,7 +15,7 @@ class UserService:
     LINK_CODE_EXPIRY_MINUTES = 10
     
     def __init__(self):
-        self.supabase = get_supabase_client()
+        self.db = get_db_client()
     
     def get_or_create_user(self, platform: Platform, platform_user_id: str) -> str:
         """Get unified user ID for a platform user, creating if necessary.
@@ -29,7 +29,7 @@ class UserService:
         """
         # Check if user already exists for this platform
         result = (
-            self.supabase.table("user_platforms")
+            self.db.table("user_platforms")
             .select("user_id")
             .eq("platform", platform)
             .eq("platform_user_id", platform_user_id)
@@ -43,13 +43,13 @@ class UserService:
         user_id = generate_id()
         
         # Insert into users table
-        self.supabase.table("users").insert({
+        self.db.table("users").insert({
             "id": user_id,
             "created_at": datetime.now().isoformat(),
         }).execute()
         
         # Link platform to user
-        self.supabase.table("user_platforms").insert({
+        self.db.table("user_platforms").insert({
             "user_id": user_id,
             "platform": platform,
             "platform_user_id": platform_user_id,
@@ -78,7 +78,7 @@ class UserService:
         expires_at = datetime.now() + timedelta(minutes=self.LINK_CODE_EXPIRY_MINUTES)
         
         # Store the code
-        self.supabase.table("user_link_codes").insert({
+        self.db.table("user_link_codes").insert({
             "code": code,
             "user_id": user_id,
             "created_at": datetime.now().isoformat(),
@@ -101,7 +101,7 @@ class UserService:
         """
         # Find the code
         result = (
-            self.supabase.table("user_link_codes")
+            self.db.table("user_link_codes")
             .select("user_id, expires_at, used")
             .eq("code", code.upper())
             .execute()
@@ -125,7 +125,7 @@ class UserService:
         
         # Check if this platform account is already linked to another user
         existing = (
-            self.supabase.table("user_platforms")
+            self.db.table("user_platforms")
             .select("user_id")
             .eq("platform", platform)
             .eq("platform_user_id", platform_user_id)
@@ -136,7 +136,7 @@ class UserService:
             existing_user_id = existing.data[0]["user_id"]
             if existing_user_id == user_id:
                 # Already linked to this user, just mark code as used
-                self.supabase.table("user_link_codes").update({"used": True}).eq("code", code.upper()).execute()
+                self.db.table("user_link_codes").update({"used": True}).eq("code", code.upper()).execute()
                 return user_id
             else:
                 # Already linked to a different user - would need migration logic
@@ -144,7 +144,7 @@ class UserService:
                 return None
         
         # Link the platform account to the user
-        self.supabase.table("user_platforms").insert({
+        self.db.table("user_platforms").insert({
             "user_id": user_id,
             "platform": platform,
             "platform_user_id": platform_user_id,
@@ -152,7 +152,7 @@ class UserService:
         }).execute()
         
         # Mark code as used
-        self.supabase.table("user_link_codes").update({"used": True}).eq("code", code.upper()).execute()
+        self.db.table("user_link_codes").update({"used": True}).eq("code", code.upper()).execute()
         
         return user_id
     
@@ -166,7 +166,7 @@ class UserService:
             List of platform info dicts with 'platform' and 'linked_at' keys
         """
         result = (
-            self.supabase.table("user_platforms")
+            self.db.table("user_platforms")
             .select("platform, linked_at")
             .eq("user_id", user_id)
             .execute()
@@ -185,7 +185,7 @@ class UserService:
             True if linked, False otherwise
         """
         result = (
-            self.supabase.table("user_platforms")
+            self.db.table("user_platforms")
             .select("user_id")
             .eq("platform", platform)
             .eq("platform_user_id", platform_user_id)

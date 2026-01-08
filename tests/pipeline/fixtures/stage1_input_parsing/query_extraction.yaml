@@ -1,0 +1,105 @@
+# Test fixtures for input parsing stage
+stage: input_parsing
+description: "Test LLM extraction of SearchNews parameters from user queries"
+service: news
+
+test_cases:
+  - id: simple_topic
+    name: "Simple single topic query"
+    input:
+      user_message: "Apa berita tentang ekonomi Indonesia hari ini?"
+    expected:
+      tool_called: true
+      has_topics: true
+      topic_contains: "ekonomi"
+      time_scope: "today"
+      language: "id"
+
+  - id: multi_topic
+    name: "Query with multiple topics"
+    input:
+      user_message: "Cari berita tentang RAPBN 2026, masalah anggaran, keterlambatan pencairan dana, dan pernyataan dari DPR dan Menteri Keuangan Purbaya Sadewa tentang ini"
+    expected:
+      tool_called: true
+      has_topics: true
+      min_topics: 2
+
+  - id: entity_person
+    name: "Query with person entity"
+    input:
+      user_message: "Apa yang dikatakan Jokowi tentang ekonomi?"
+    expected:
+      tool_called: true
+      has_topics: true
+      has_entities: true
+      entity_contains: "Jokowi"
+      extract_statements: true
+
+  - id: entity_organization
+    name: "Query with organization entity"
+    input:
+      user_message: "Berita terbaru tentang Bank Indonesia dan kebijakan suku bunga"
+    expected:
+      tool_called: true
+      has_topics: true
+      has_entities: true
+      entity_contains: "Bank Indonesia"
+
+  - id: entity_location
+    name: "Query with location entity"
+    input:
+      user_message: "Ada berita apa tentang banjir di Jakarta?"
+    expected:
+      tool_called: true
+      has_topics: true
+      has_entities: true
+      entity_contains: "Jakarta"
+
+  - id: week_scope
+    name: "Query asking for week's news"
+    input:
+      user_message: "Rangkum berita tentang inflasi minggu ini"
+    expected:
+      tool_called: true
+      has_topics: true
+      topic_contains: "inflasi"
+      time_scope: "week"
+
+  - id: english_request
+    name: "Query requesting English news"
+    input:
+      user_message: "Show me English news about Indonesian economy"
+    expected:
+      tool_called: true
+      has_topics: true
+      language: "en"
+
+  - id: quote_extraction
+    name: "Query asking for quotes/statements"
+    input:
+      user_message: "Apa komentar Sri Mulyani soal APBN?"
+    expected:
+      tool_called: true
+      has_topics: true
+      has_entities: true
+      entity_contains: "Sri Mulyani"
+      extract_statements: true
+
+  - id: complex_query
+    name: "Complex query with multiple aspects"
+    input:
+      user_message: "Berita minggu ini tentang kebijakan fiskal pemerintah, bagaimana tanggapan DPR, dan apa dampaknya terhadap UMKM?"
+    expected:
+      tool_called: true
+      has_topics: true
+      min_topics: 2
+      time_scope: "week"
+
+  - id: original_query_preserved
+    name: "Original query should be preserved"
+    input:
+      user_message: "Apa kabar tentang harga BBM hari ini?"
+    expected:
+      tool_called: true
+      has_topics: true
+      original_query_contains: "BBM"

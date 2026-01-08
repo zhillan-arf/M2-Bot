@@ -1,0 +1,168 @@
+# Test fixtures for result filtering stage
+stage: result_filtering
+description: "Test score threshold filtering logic"
+service: news
+
+test_cases:
+  - id: default_threshold
+    name: "Default 0.6 threshold"
+    input:
+      raw_results:
+        - score: 0.85
+          title: "High relevance article"
+          source: "detik"
+        - score: 0.65
+          title: "Medium relevance article"
+          source: "kompas"
+        - score: 0.55
+          title: "Low relevance article - should filter"
+          source: "tribune"
+        - score: 0.40
+          title: "Very low relevance - should filter"
+          source: "unknown"
+      min_score: 0.60
+      limit: 10
+    expected:
+      result_count: 2
+      filtered_out_count: 2
+      highest_score: 0.85
+      lowest_score: 0.65
+      all_above_threshold: true
+      no_valid_results_filtered: true
+
+  - id: strict_threshold
+    name: "Strict 0.8 threshold"
+    input:
+      raw_results:
+        - score: 0.90
+          title: "Very high relevance"
+          source: "kompas"
+        - score: 0.82
+          title: "High relevance"
+          source: "detik"
+        - score: 0.75
+          title: "Would pass 0.6 but not 0.8"
+          source: "tempo"
+        - score: 0.60
+          title: "At default threshold"
+          source: "tribun"
+      min_score: 0.80
+      limit: 10
+    expected:
+      result_count: 2
+      filtered_out_count: 2
+      highest_score: 0.90
+      lowest_score: 0.82
+      high_relevance_count: 2
+
+  - id: lenient_threshold
+    name: "Lenient 0.3 threshold"
+    input:
+      raw_results:
+        - score: 0.45
+          title: "Would pass with 0.3 threshold"
+          source: "source1"
+        - score: 0.35
+          title: "Also passes"
+          source: "source2"
+        - score: 0.25
+          title: "Would fail even with 0.3"
+          source: "source3"
+      min_score: 0.30
+      limit: 10
+    expected:
+      result_count: 2
+      filtered_out_count: 1
+
+  - id: all_pass
+    name: "All results pass threshold"
+    input:
+      raw_results:
+        - score: 0.95
+          title: "Article 1"
+          source: "source1"
+        - score: 0.88
+          title: "Article 2"
+          source: "source2"
+        - score: 0.72
+          title: "Article 3"
+          source: "source3"
+      min_score: 0.60
+      limit: 10
+    expected:
+      result_count: 3
+      filtered_out_count: 0
+
+  - id: all_fail
+    name: "All results fail threshold"
+    input:
+      raw_results:
+        - score: 0.55
+          title: "Article 1"
+          source: "source1"
+        - score: 0.45
+          title: "Article 2"
+          source: "source2"
+        - score: 0.30
+          title: "Article 3"
+          source: "source3"
+      min_score: 0.60
+      limit: 10
+    expected:
+      result_count: 0
+      filtered_out_count: 3
+
+  - id: limit_applied
+    name: "Limit is applied after filtering"
+    input:
+      raw_results:
+        - score: 0.95
+          title: "Article 1"
+          source: "source1"
+        - score: 0.90
+          title: "Article 2"
+          source: "source2"
+        - score: 0.85
+          title: "Article 3"
+          source: "source3"
+        - score: 0.80
+          title: "Article 4"
+          source: "source4"
+        - score: 0.75
+          title: "Article 5"
+          source: "source5"
+      min_score: 0.60
+      limit: 3
+    expected:
+      result_count: 3
+      filtered_out_count: 0
+      highest_score: 0.95
+      lowest_score: 0.85
+
+  - id: empty_input
+    name: "Empty input returns empty output"
+    input:
+      raw_results: []
+      min_score: 0.60
+      limit: 10
+    expected:
+      result_count: 0
+      filtered_out_count: 0
+
+  - id: edge_case_exact_threshold
+    name: "Score exactly at threshold"
+    input:
+      raw_results:
+        - score: 0.60
+          title: "Exactly at threshold"
+          source: "source1"
+        - score: 0.599
+          title: "Just below threshold"
+          source: "source2"
+      min_score: 0.60
+      limit: 10
+    expected:
+      result_count: 1
+      filtered_out_count: 1
+      highest_score: 0.60
+      lowest_score: 0.60

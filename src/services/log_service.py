@@ -1,7 +1,7 @@
 """Log service for storing logs and extracting observations."""
 from datetime import date
 from typing import List, Dict, Any
-from src.database.supabase_client import get_supabase_client
+from src.database.db_factory import get_db_client
 from src.database.models import Log, Observation
 from src.utils.nanoid import generate_id
 from src.utils.date_utils import format_date
@@ -16,7 +16,7 @@ class LogService:
     """Service for managing logs and observations."""
     
     def __init__(self):
-        self.supabase = get_supabase_client()
+        self.db = get_db_client()
         self.qdrant = get_qdrant_client()
         self.collection_name = settings.QDRANT_OBSERVATIONS_COLLECTION
         ensure_collection_exists(self.collection_name)
@@ -31,7 +31,7 @@ class LogService:
             content=content,
         )
         
-        self.supabase.table("logs").insert({
+        self.db.table("logs").insert({
             "id": log_id,
             "date": format_date(log_date),
             "content": content,
@@ -41,7 +41,7 @@ class LogService:
     
     def get_log(self, log_id: str) -> Log:
         """Get a log by ID."""
-        result = self.supabase.table("logs").select("*").eq("id", log_id).execute()
+        result = self.db.table("logs").select("*").eq("id", log_id).execute()
         if result.data:
             data = result.data[0]
             return Log(
@@ -61,7 +61,7 @@ class LogService:
         """Create a new observation or update existing one."""
         # Check if observation exists
         result = (
-            self.supabase.table("observations")
+            self.db.table("observations")
             .select("*")
             .eq("type", obs_type)
             .eq("name", name)
@@ -77,7 +77,7 @@ class LogService:
             # Append new description
             updated_description = f"{existing_desc}\n\n{description}"
             
-            self.supabase.table("observations").update({
+            self.db.table("observations").update({
                 "description": updated_description,
                 "updated_at": "now()",
             }).eq("id", existing_id).execute()
@@ -121,7 +121,7 @@ class LogService:
                 description=description,
             )
             
-            self.supabase.table("observations").insert({
+            self.db.table("observations").insert({
                 "id": obs_id,
                 "date_created": format_date(obs_date),
                 "type": obs_type,
@@ -178,7 +178,7 @@ class LogService:
     
     def get_observation(self, obs_id: str) -> Observation:
         """Get an observation by ID."""
-        result = self.supabase.table("observations").select("*").eq("id", obs_id).execute()
+        result = self.db.table("observations").select("*").eq("id", obs_id).execute()
         if result.data:
             data = result.data[0]
             return Observation(

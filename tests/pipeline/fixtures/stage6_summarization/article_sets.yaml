@@ -1,0 +1,118 @@
+# Test fixtures for LLM summarization stage
+stage: summarization
+description: "Test LLM summarization with various article sets"
+service: news
+
+test_cases:
+  - id: single_article
+    name: "Summarize single article"
+    input:
+      articles:
+        - title: "Bank Indonesia Pertahankan Suku Bunga di Level 6%"
+          content: "Bank Indonesia (BI) memutuskan untuk mempertahankan suku bunga acuan di level 6% pada Rapat Dewan Gubernur (RDG) hari ini. Keputusan ini diambil dengan mempertimbangkan stabilitas nilai tukar rupiah dan inflasi yang terkendali. Gubernur BI Perry Warjiyo menjelaskan bahwa kebijakan ini konsisten dengan upaya menjaga stabilitas makroekonomi."
+          source: "Kompas"
+          date: "2026-01-08"
+      original_query: "Apa keputusan Bank Indonesia tentang suku bunga?"
+      topics: ["suku bunga", "Bank Indonesia"]
+      time_scope: "Hari Ini"
+    expected:
+      has_summary: true
+      has_sources: true
+      mentions_query_topic: true
+      min_word_count: 50
+      is_indonesian: true
+
+  - id: multiple_articles
+    name: "Summarize multiple related articles"
+    input:
+      articles:
+        - title: "Harga BBM Naik Mulai Besok"
+          content: "Pemerintah mengumumkan kenaikan harga BBM subsidi mulai besok. Pertalite naik dari Rp 10.000 menjadi Rp 12.000 per liter. Solar subsidi naik dari Rp 6.800 menjadi Rp 8.000 per liter."
+          source: "Detik"
+          date: "2026-01-08"
+        - title: "Masyarakat Keluhkan Kenaikan BBM"
+          content: "Berbagai kalangan masyarakat menyuarakan keberatan atas kenaikan harga BBM. Sopir angkutan umum mengancam akan mogok massal. YLKI meminta pemerintah menunda kebijakan ini."
+          source: "Tempo"
+          date: "2026-01-08"
+        - title: "Menteri ESDM Jelaskan Alasan Kenaikan"
+          content: "Menteri ESDM menjelaskan kenaikan BBM diperlukan untuk mengurangi beban subsidi yang semakin besar. Pemerintah akan memberikan bantuan langsung tunai kepada masyarakat kurang mampu."
+          source: "CNN Indonesia"
+          date: "2026-01-08"
+      original_query: "Apa berita tentang kenaikan harga BBM?"
+      topics: ["harga BBM", "kenaikan BBM"]
+      time_scope: "Hari Ini"
+    expected:
+      has_summary: true
+      has_sources: true
+      mentions_query_topic: true
+      min_word_count: 100
+      has_narrative: true
+      is_indonesian: true
+
+  - id: economic_news
+    name: "Economic news summarization"
+    input:
+      articles:
+        - title: "Inflasi Januari 2026 Tercatat 3,2%"
+          content: "Badan Pusat Statistik (BPS) melaporkan inflasi Januari 2026 sebesar 3,2% secara tahunan. Angka ini lebih tinggi dibanding Desember 2025 yang sebesar 2,8%. Kenaikan didorong oleh harga pangan dan transportasi."
+          source: "Bisnis.com"
+          date: "2026-01-08"
+        - title: "Rupiah Melemah ke Level 16.500"
+          content: "Nilai tukar rupiah terhadap dolar AS melemah ke level Rp 16.500 pada perdagangan hari ini. Analis menyebut pelemahan ini dipicu oleh sentimen global dan kekhawatiran inflasi."
+          source: "Kontan"
+          date: "2026-01-08"
+      original_query: "Bagaimana kondisi ekonomi Indonesia hari ini?"
+      topics: ["ekonomi Indonesia", "inflasi", "nilai tukar"]
+      time_scope: "Hari Ini"
+    expected:
+      has_summary: true
+      has_sources: true
+      min_word_count: 80
+      is_indonesian: true
+
+  - id: empty_articles
+    name: "Handle empty article list gracefully"
+    input:
+      articles: []
+      original_query: "Berita tentang gempa bumi"
+      topics: ["gempa bumi"]
+      time_scope: "Hari Ini"
+    expected:
+      has_summary: true
+      min_word_count: 10
+
+  - id: long_content
+    name: "Handle articles with long content"
+    input:
+      articles:
+        - title: "Laporan Lengkap Ekonomi Kuartal IV 2025"
+          content: "Perekonomian Indonesia pada kuartal IV 2025 mencatat pertumbuhan yang positif. Produk Domestik Bruto (PDB) tumbuh 5,2% secara tahunan, melampaui ekspektasi pasar. Sektor manufaktur menjadi pendorong utama dengan kontribusi sebesar 20% terhadap PDB. Ekspor non-migas mencatat kenaikan signifikan, terutama dari komoditas kelapa sawit dan batu bara. Investasi asing langsung juga meningkat 15% dibanding tahun sebelumnya. Bank Indonesia memproyeksikan pertumbuhan ekonomi 2026 akan berada di kisaran 5,0-5,4%. Namun tantangan tetap ada dari sisi inflasi dan ketidakpastian global. Pemerintah telah menyiapkan berbagai stimulus untuk menjaga momentum pertumbuhan ekonomi."
+          source: "Antara"
+          date: "2026-01-08"
+      original_query: "Bagaimana pertumbuhan ekonomi Indonesia?"
+      topics: ["pertumbuhan ekonomi", "PDB"]
+      time_scope: "Minggu Ini"
+    expected:
+      has_summary: true
+      has_sources: true
+      mentions_query_topic: true
+      min_word_count: 80
+      max_word_count: 500
+      is_indonesian: true
+
+  - id: specific_topic
+    name: "Summary should address specific topic"
+    input:
+      articles:
+        - title: "Presiden Tinjau Proyek IKN"
+          content: "Presiden melakukan kunjungan kerja ke Ibu Kota Nusantara (IKN) untuk memantau progres pembangunan. Beberapa proyek infrastruktur sudah mencapai 70% penyelesaian. Presiden menargetkan pemindahan ASN tahap pertama selesai tahun ini."
+          source: "Republika"
+          date: "2026-01-08"
+      original_query: "Bagaimana progres pembangunan IKN?"
+      topics: ["IKN", "Ibu Kota Nusantara", "pembangunan"]
+      time_scope: "Hari Ini"
+    expected:
+      has_summary: true
+      mentions_query_topic: true
+      summary_contains: "IKN"
+      is_indonesian: true

@@ -1,7 +1,7 @@
 """Task service for CRUD operations and duplicate detection."""
 from datetime import datetime, date
 from typing import List, Optional, Dict, Any
-from src.database.supabase_client import get_supabase_client
+from src.database.db_factory import get_db_client
 from src.database.models import Task
 from src.utils.nanoid import generate_id
 from src.utils.date_utils import get_today, format_date, format_datetime
@@ -18,7 +18,7 @@ class TaskService:
     """Service for managing tasks."""
     
     def __init__(self):
-        self.supabase = get_supabase_client()
+        self.db = get_db_client()
         self.qdrant = get_qdrant_client()
         self.collection_name = "tasks"
         # Ensure collection exists
@@ -66,7 +66,7 @@ class TaskService:
         if user_id:
             task_data["user_id"] = user_id
         
-        self.supabase.table("tasks").insert(task_data).execute()
+        self.db.table("tasks").insert(task_data).execute()
         
         # Store embedding in Qdrant for similarity search
         embedding = generate_embedding(description)
@@ -85,7 +85,7 @@ class TaskService:
     
     def get_task(self, task_id: str) -> Optional[Task]:
         """Get a task by ID."""
-        result = self.supabase.table("tasks").select("*").eq("id", task_id).execute()
+        result = self.db.table("tasks").select("*").eq("id", task_id).execute()
         if result.data:
             data = result.data[0]
             return Task(
@@ -101,7 +101,7 @@ class TaskService:
     
     def update_task_status(self, task_id: str, status: str) -> Optional[Task]:
         """Update task status."""
-        self.supabase.table("tasks").update({"status": status}).eq("id", task_id).execute()
+        self.db.table("tasks").update({"status": status}).eq("id", task_id).execute()
         return self.get_task(task_id)
     
     def update_task(
@@ -139,7 +139,7 @@ class TaskService:
             return self.get_task(task_id)
         
         # Update in Supabase
-        self.supabase.table("tasks").update(updates).eq("id", task_id).execute()
+        self.db.table("tasks").update(updates).eq("id", task_id).execute()
         
         # Re-index embedding in Qdrant if description changed
         if description is not None:
@@ -159,13 +159,13 @@ class TaskService:
     
     def get_tasks_by_date(self, target_date: date) -> List[Task]:
         """Get all tasks with deadline on a specific date."""
-        result = self.supabase.table("tasks").select("*").eq("date_deadline", format_date(target_date)).execute()
+        result = self.db.table("tasks").select("*").eq("date_deadline", format_date(target_date)).execute()
         return [self._dict_to_task(data) for data in result.data]
     
     def get_tasks_by_week(self, week_start: date, week_end: date) -> List[Task]:
         """Get all tasks with deadline within a week range."""
         result = (
-            self.supabase.table("tasks")
+            self.db.table("tasks")
             .select("*")
             .gte("date_deadline", format_date(week_start))
             .lte("date_deadline", format_date(week_end))
@@ -180,7 +180,7 @@ class TaskService:
             target_date: Optional date filter for deadline
             user_id: Optional user ID filter
         """
-        query = self.supabase.table("tasks").select("*").in_("status", ["wip"])
+        query = self.db.table("tasks").select("*").in_("status", ["wip"])
         if target_date:
             query = query.eq("date_deadline", format_date(target_date))
         if user_id:
@@ -198,7 +198,7 @@ class TaskService:
         week_start = get_week_start()
         week_end = get_week_end()
         query = (
-            self.supabase.table("tasks")
+            self.db.table("tasks")
             .select("*")
             .in_("status", ["wip"])
             .gte("date_deadline", format_date(week_start))
