@@ -1,0 +1,155 @@
+# Test fixtures for filter configuration comparison stage
+stage: filter_config
+description: "Compare how different Qdrant metadata filters affect search results"
+service: news
+
+test_cases:
+  # Test 1: Basic language filter effectiveness
+  - id: language_filter_effectiveness
+    name: "Language filter returns correct language results"
+    input:
+      topics: ["ekonomi Indonesia"]
+      time_scope: "week"
+      language: "id"
+      limit: 10
+      configurations: ["baseline", "language"]
+    expected:
+      min_configurations: 2
+      language_filter_all_match: true
+      expected_language: "id"
+    tags: ["language", "filter"]
+
+  # Test 2: Entity filter with person name
+  - id: entity_filter_person
+    name: "Entity filter finds person-related news"
+    input:
+      topics: ["kebijakan ekonomi"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Jokowi"]
+      limit: 10
+      configurations: ["all"]
+    expected:
+      min_configurations: 4
+      entity_filter_has_matches: true
+    tags: ["entity", "person", "filter"]
+
+  # Test 3: Entity filter with organization
+  - id: entity_filter_organization
+    name: "Entity filter finds organization-related news"
+    input:
+      topics: ["kebijakan moneter"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Bank Indonesia"]
+      limit: 10
+      configurations: ["all"]
+    expected:
+      min_configurations: 4
+      entity_filter_has_matches: true
+    tags: ["entity", "organization", "filter"]
+
+  # Test 4: Entity filter with location
+  - id: entity_filter_location
+    name: "Entity filter finds location-related news"
+    input:
+      topics: ["berita daerah"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Jakarta"]
+      limit: 10
+      configurations: ["baseline", "entities"]
+    expected:
+      min_configurations: 2
+      entity_filter_has_matches: true
+    tags: ["entity", "location", "filter"]
+
+  # Test 5: Filter strictness vs result count tradeoff
+  - id: filter_reduces_results
+    name: "Adding filters reduces result count (stricter = fewer)"
+    input:
+      topics: ["berita Indonesia"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Jakarta"]
+      limit: 15
+      configurations: ["all"]
+    expected:
+      min_configurations: 4
+      baseline_has_more_results: true
+    tags: ["tradeoff", "filter"]
+
+  # Test 6: Combined filters maintain relevance
+  - id: combined_filter_quality
+    name: "Combined filters maintain search quality"
+    input:
+      topics: ["inflasi Indonesia"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Bank Indonesia"]
+      limit: 10
+      configurations: ["all"]
+    expected:
+      min_configurations: 4
+      # Filtered results should overlap significantly with baseline top results
+      min_overlap_pct_with_baseline: 20
+    tags: ["combined", "quality"]
+
+  # Test 7: English language filter
+  - id: english_filter
+    name: "English language filter returns English results"
+    input:
+      topics: ["Indonesian economy"]
+      time_scope: "week"
+      language: "en"
+      limit: 10
+      configurations: ["baseline", "language"]
+    expected:
+      min_configurations: 2
+      language_filter_all_match: true
+      expected_language: "en"
+    tags: ["language", "english"]
+
+  # Test 8: Today's news with filters
+  - id: today_with_filters
+    name: "Today's news with entity filter"
+    input:
+      topics: ["berita terkini"]
+      time_scope: "today"
+      language: "id"
+      entities: ["Indonesia"]
+      limit: 5
+      configurations: ["baseline", "entities"]
+    expected:
+      min_configurations: 2
+    tags: ["today", "filter"]
+
+  # Test 9: Custom date range with filters
+  - id: custom_range_with_filters
+    name: "Custom 3-day range with combined filters"
+    input:
+      topics: ["politik Indonesia"]
+      time_scope: "custom"
+      days_back: 3
+      language: "id"
+      entities: ["DPR"]
+      limit: 10
+      configurations: ["all"]
+    expected:
+      min_configurations: 4
+    tags: ["custom", "filter"]
+
+  # Test 10: Multiple entities filter
+  - id: multiple_entities
+    name: "Multiple entities with OR logic"
+    input:
+      topics: ["berita ekonomi"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Jokowi", "Bank Indonesia", "Menteri Keuangan"]
+      limit: 10
+      configurations: ["baseline", "entities", "combined"]
+    expected:
+      min_configurations: 3
+      entity_filter_has_matches: true
+    tags: ["entity", "multiple", "filter"]

@@ -5,10 +5,11 @@ from discord.ext import commands
 from discord.errors import HTTPException, DiscordServerError
 import logging
 from collections import OrderedDict
-from src.bot.handlers.chat_handler import ChatHandler
-from src.bot.handlers.log_handler import LogHandler
-from src.bot.handlers.balance_handler import BalanceHandler
-from src.services.user_service import UserService
+from src.controllers.chat_controller import ChatController
+from src.controllers.log_controller import LogController
+from src.controllers.balance_controller import BalanceController
+from src.repositories.user_repository import UserRepository
+from src.utils.pipeline_logger import start_request, end_request
 from config.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -87,10 +88,10 @@ class DiscordAssistantBot(commands.Bot):
         
         super().__init__(command_prefix="!", intents=intents)
         
-        self.user_service = UserService()
-        self.chat_handler = ChatHandler()
-        self.log_handler = LogHandler()
-        self.balance_handler = BalanceHandler()
+        self.user_repository = UserRepository()
+        self.chat_controller = ChatController()
+        self.log_controller = LogController()
+        self.balance_controller = BalanceController()
         
         # Track processed message IDs to prevent duplicate processing
         # This handles cases where multiple bot instances receive the same message
@@ -105,7 +106,7 @@ class DiscordAssistantBot(commands.Bot):
         async def getcode_command(ctx):
             """Generate a link code to connect Telegram account."""
             discord_user_id = str(ctx.author.id)
-            code = self.user_service.generate_link_code("discord", discord_user_id)
+            code = self.user_repository.generate_link_code("discord", discord_user_id)
             
             await ctx.reply(
                 f"🔗 Your link code is: `{code}`\n\n"
@@ -125,10 +126,10 @@ class DiscordAssistantBot(commands.Bot):
                 return
             
             discord_user_id = str(ctx.author.id)
-            user_id = self.user_service.use_link_code(code.upper(), "discord", discord_user_id)
+            user_id = self.user_repository.use_link_code(code.upper(), "discord", discord_user_id)
             
             if user_id:
-                platforms = self.user_service.get_linked_platforms(user_id)
+                platforms = self.user_repository.get_linked_platforms(user_id)
                 platform_list = ", ".join(p["platform"].capitalize() for p in platforms)
                 
                 await ctx.reply(
@@ -152,47 +153,75 @@ class DiscordAssistantBot(commands.Bot):
         # Ignore bot messages
         if message.author.bot:
             return
-        
+
         # Check for duplicate message processing (prevents issues with multiple bot instances)
         if message.id in self._processed_messages:
             logger.warning(f"Skipping duplicate message processing: {message.id}")
             return
-        
+
         # Mark message as being processed
         self._processed_messages[message.id] = True
-        
+
         # Prune old message IDs to prevent memory growth
         while len(self._processed_messages) > self.MAX_PROCESSED_MESSAGES:
             self._processed_messages.popitem(last=False)
-        
+
         # Process commands first
         await self.process_commands(message)
-        
+
         # Route to appropriate handler based on channel name
         channel_name = message.channel.name.lower()
-        
+
+        # Skip non-handler channels
+        if channel_name not in ("chats", "logs", "balances"):
+            return
+
+        # Determine mode from channel name
+        mode_map = {"chats": "CHAT", "logs": "LOG", "balances": "BALANCE"}
+        mode = mode_map.get(channel_name)
+
         # Get unified user ID
-        user_id = self.user_service.get_or_create_user("discord", str(message.author.id))
-        
+        user_id = self.user_repository.get_or_create_user("discord", str(message.author.id))
+
+        # Start pipeline request tracking
+        request_ctx = start_request(
+            platform="discord",
+            user={
+                "platform_id": str(message.author.id),
+                "unified_id": user_id,
+            },
+            message={
+                "id": str(message.id),
+                "content": message.content,
+                "mode": mode,
+            },
+        )
+
+        response = None
         # Show typing indicator while processing
         async with message.channel.typing():
             try:
                 if channel_name == "chats":
-                    response = await self.chat_handler.handle_message(message.content, user_id)
+                    response = await self.chat_controller.handle_message(message.content, user_id)
                     if response:
                         await send_with_retry(message.channel, response)
 
                 elif channel_name == "logs":
-                    response = await self.log_handler.handle_message(message.content, user_id)
+                    response = await self.log_controller.handle_message(message.content, user_id)
                     if response:
                         await send_with_retry(message.channel, response)
 
                 elif channel_name == "balances":
-                    response = await self.balance_handler.handle_message(message.content, user_id)
+                    response = await self.balance_controller.handle_message(message.content, user_id)
                     if response:
                         await send_with_retry(message.channel, response)
 
+                # End request tracking - success
+                end_request(request_ctx, response=response, status="success")
+
             except (HTTPException, DiscordServerError) as e:
+                # End request tracking - network error
+                end_request(request_ctx, status="error", error=f"DiscordAPIError: {e}")
                 # If all retries failed, try one simple error message
                 logger.error(f"Discord API error after retries: {e}", exc_info=True)
                 try:
@@ -201,6 +230,8 @@ class DiscordAssistantBot(commands.Bot):
                     pass  # If even this fails, we can't do much
 
             except Exception as e:
+                # End request tracking - error
+                end_request(request_ctx, status="error", error=str(e))
                 logger.error(f"Error handling message: {e}", exc_info=True)
                 await send_with_retry(message.channel, f"❌ An error occurred: {str(e)}")
     

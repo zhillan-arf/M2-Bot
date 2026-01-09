@@ -12,10 +12,11 @@ from telegram.ext import (
     ContextTypes,
     filters,
 )
-from src.bot.handlers.chat_handler import ChatHandler
-from src.bot.handlers.log_handler import LogHandler
-from src.bot.handlers.balance_handler import BalanceHandler
-from src.services.user_service import UserService
+from src.controllers.chat_controller import ChatController
+from src.controllers.log_controller import LogController
+from src.controllers.balance_controller import BalanceController
+from src.repositories.user_repository import UserRepository
+from src.utils.pipeline_logger import start_request, end_request
 from config.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -121,10 +122,10 @@ class TelegramAssistantBot:
     """Main Telegram bot for task, log, and balance management."""
     
     def __init__(self):
-        self.user_service = UserService()
-        self.chat_handler = ChatHandler()
-        self.log_handler = LogHandler()
-        self.balance_handler = BalanceHandler()
+        self.user_repository = UserRepository()
+        self.chat_controller = ChatController()
+        self.log_controller = LogController()
+        self.balance_controller = BalanceController()
         
         # Track user modes: telegram_user_id -> Mode
         self._user_modes: dict[int, Mode] = {}
@@ -158,7 +159,7 @@ class TelegramAssistantBot:
     
     def _get_user_id(self, telegram_user_id: int) -> str:
         """Get unified user ID for a Telegram user."""
-        return self.user_service.get_or_create_user("telegram", str(telegram_user_id))
+        return self.user_repository.get_or_create_user("telegram", str(telegram_user_id))
     
     def _get_mode(self, telegram_user_id: int) -> Mode:
         """Get current mode for a user, defaults to CHAT."""
@@ -262,7 +263,7 @@ Once linked, your tasks, logs, and balances sync across platforms!
         """Handle /getcode command - generate a link code."""
         telegram_user_id = str(update.effective_user.id)
         
-        code = self.user_service.generate_link_code("telegram", telegram_user_id)
+        code = self.user_repository.generate_link_code("telegram", telegram_user_id)
         
         await update.message.reply_text(
             f"🔗 Your link code is: `{code}`\n\n"
@@ -285,10 +286,10 @@ Once linked, your tasks, logs, and balances sync across platforms!
         code = context.args[0].upper()
         telegram_user_id = str(update.effective_user.id)
         
-        user_id = self.user_service.use_link_code(code, "telegram", telegram_user_id)
+        user_id = self.user_repository.use_link_code(code, "telegram", telegram_user_id)
         
         if user_id:
-            platforms = self.user_service.get_linked_platforms(user_id)
+            platforms = self.user_repository.get_linked_platforms(user_id)
             platform_list = ", ".join(p["platform"].capitalize() for p in platforms)
             
             await update.message.reply_text(
@@ -310,7 +311,7 @@ Once linked, your tasks, logs, and balances sync across platforms!
         user_id = self._get_user_id(telegram_user_id)
         mode = self._get_mode(telegram_user_id)
         
-        platforms = self.user_service.get_linked_platforms(user_id)
+        platforms = self.user_repository.get_linked_platforms(user_id)
         
         if len(platforms) > 1:
             platform_list = ", ".join(p["platform"].capitalize() for p in platforms)
@@ -338,17 +339,30 @@ Once linked, your tasks, logs, and balances sync across platforms!
         mode = self._get_mode(telegram_user_id)
         content = update.message.text
 
+        # Start pipeline request tracking
+        request_ctx = start_request(
+            platform="telegram",
+            user={
+                "platform_id": str(telegram_user_id),
+                "unified_id": user_id,
+            },
+            message={
+                "id": str(update.message.message_id),
+                "content": content,
+                "mode": mode.name,
+            },
+        )
+
+        response = None
         # Show typing indicator while processing (keeps active during long operations)
         async with typing_action(update.message.chat):
             try:
                 if mode == Mode.CHAT:
-                    response = await self.chat_handler.handle_message(content, user_id)
+                    response = await self.chat_controller.handle_message(content, user_id)
                 elif mode == Mode.LOG:
-                    response = await self.log_handler.handle_message(content, user_id)
+                    response = await self.log_controller.handle_message(content, user_id)
                 elif mode == Mode.BALANCE:
-                    response = await self.balance_handler.handle_message(content, user_id)
-                else:
-                    response = None
+                    response = await self.balance_controller.handle_message(content, user_id)
 
                 if response:
                     # Telegram has a 4096 character limit per message
@@ -360,7 +374,12 @@ Once linked, your tasks, logs, and balances sync across platforms!
                     else:
                         await send_with_retry(update.message, response)
 
+                # End request tracking - success
+                end_request(request_ctx, response=response, status="success")
+
             except (TimedOut, NetworkError) as e:
+                # End request tracking - network error
+                end_request(request_ctx, status="error", error=f"NetworkError: {e}")
                 # If all retries failed, inform the user with a simple message
                 logger.error(f"Network error after retries: {e}", exc_info=True)
                 try:
@@ -371,6 +390,8 @@ Once linked, your tasks, logs, and balances sync across platforms!
                     pass  # If even this fails, we can't do much
 
             except Exception as e:
+                # End request tracking - error
+                end_request(request_ctx, status="error", error=str(e))
                 logger.error(f"Error handling message: {e}", exc_info=True)
                 await send_with_retry(
                     update.message,

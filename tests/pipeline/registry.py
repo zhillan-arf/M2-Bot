@@ -47,6 +47,7 @@ def load_stages() -> None:
     """Load all stage implementations to trigger registration."""
     try:
         from tests.pipeline.stages import stage1_input_parsing
+        from tests.pipeline.stages import stage2_filter_config
         from tests.pipeline.stages import stage3_embedding
         from tests.pipeline.stages import stage4_vector_search
         from tests.pipeline.stages import stage5_filtering

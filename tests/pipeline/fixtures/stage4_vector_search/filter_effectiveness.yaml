@@ -1,0 +1,172 @@
+# Test fixtures for evaluating filter effectiveness in vector search
+stage: vector_search
+description: "Test Qdrant metadata filter effectiveness and accuracy"
+service: news
+
+test_cases:
+  # Sentiment-based filtering (using metadata)
+  - id: sentiment_in_results
+    name: "Results include sentiment metadata"
+    input:
+      topics: ["berita politik"]
+      time_scope: "week"
+      language: "id"
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+    tags: ["metadata", "sentiment"]
+
+  # Category metadata presence
+  - id: category_in_results
+    name: "Results include category metadata"
+    input:
+      topics: ["ekonomi bisnis"]
+      time_scope: "week"
+      language: "id"
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+    tags: ["metadata", "category"]
+
+  # Entity extraction metadata
+  - id: entities_in_results
+    name: "Results include entity annotations"
+    input:
+      topics: ["berita pemerintah"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Indonesia"]
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+      result_should_contain_entity: true
+    tags: ["metadata", "entities"]
+
+  # Score quality with entity filter
+  - id: entity_filter_score_quality
+    name: "Entity filter maintains relevance scores"
+    input:
+      topics: ["kebijakan fiskal"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Kemenkeu"]
+      limit: 5
+    expected:
+      min_results: 0
+      max_results: 5
+      min_score_in_results: 0.5
+    tags: ["quality", "entity"]
+
+  # Query performance with filters
+  - id: filter_query_performance
+    name: "Filtered query completes in reasonable time"
+    input:
+      topics: ["berita olahraga"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Timnas"]
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+      max_query_time_ms: 5000
+    tags: ["performance", "filter"]
+
+  # Language accuracy with all languages
+  - id: all_languages_mixed
+    name: "All languages returns mixed results"
+    input:
+      topics: ["Indonesia news"]
+      time_scope: "week"
+      language: "all"
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+    tags: ["language", "mixed"]
+
+  # Strict time filter (today)
+  - id: today_strict_time
+    name: "Today filter returns recent results only"
+    input:
+      topics: ["berita hari ini"]
+      time_scope: "today"
+      language: "id"
+      limit: 5
+    expected:
+      min_results: 0
+      max_results: 5
+    tags: ["time", "today"]
+
+  # Wide time filter (week)
+  - id: week_wide_time
+    name: "Week filter returns more results than today"
+    input:
+      topics: ["berita Indonesia"]
+      time_scope: "week"
+      language: "id"
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+    tags: ["time", "week"]
+
+  # Person entity specificity
+  - id: person_entity_specific
+    name: "Person entity finds specific individual"
+    input:
+      topics: ["pernyataan"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Prabowo"]
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+    tags: ["entity", "person", "specific"]
+
+  # Organization entity specificity
+  - id: org_entity_specific
+    name: "Organization entity finds specific org"
+    input:
+      topics: ["kebijakan"]
+      time_scope: "week"
+      language: "id"
+      entities: ["OJK"]
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+    tags: ["entity", "organization", "specific"]
+
+  # Location entity specificity
+  - id: location_entity_specific
+    name: "Location entity finds specific place"
+    input:
+      topics: ["pembangunan"]
+      time_scope: "week"
+      language: "id"
+      entities: ["Surabaya"]
+      limit: 10
+    expected:
+      min_results: 0
+      max_results: 10
+    tags: ["entity", "location", "specific"]
+
+  # Combined strict filters
+  - id: strict_combined_filters
+    name: "Strict combined filters narrow results"
+    input:
+      topics: ["rapat kabinet"]
+      time_scope: "custom"
+      days_back: 3
+      language: "id"
+      entities: ["Presiden"]
+      limit: 5
+    expected:
+      min_results: 0
+      max_results: 5
+    tags: ["combined", "strict"]

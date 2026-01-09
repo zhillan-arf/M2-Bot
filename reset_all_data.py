@@ -9,8 +9,8 @@ Usage:
 
 import sys
 from config.settings import settings
-from src.database.supabase_client import get_supabase_client
-from src.vector.qdrant_client import get_qdrant_client
+from src.clients.database.supabase_client import get_supabase_client
+from src.clients.vector.qdrant_client import get_qdrant_client
 
 
 def reset_supabase():

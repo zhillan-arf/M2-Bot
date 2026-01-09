@@ -14,8 +14,8 @@ from typing import Any, Dict, List, Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from src.llm.llm_factory import get_llm
-from src.llm.tools import SearchNews
+from src.clients.llm.llm_factory import get_llm
+from src.clients.llm.tools import SearchNews
 from tests.pipeline.base import PipelineStage
 from tests.pipeline.registry import register_stage
 

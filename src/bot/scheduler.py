@@ -6,7 +6,7 @@ import logging
 from typing import Optional, TYPE_CHECKING
 from config.settings import settings
 from src.services.reminder_service import ReminderService
-from src.database.db_factory import get_db_client
+from src.clients.database.db_factory import get_db_client
 
 if TYPE_CHECKING:
     from src.bot.telegram_bot import TelegramAssistantBot

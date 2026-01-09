@@ -1,7 +1,7 @@
 """Reminder service for scheduled task reminders."""
 from datetime import date, datetime
 from typing import List, Dict, Set
-from src.services.task_service import TaskService
+from src.repositories.task_repository import TaskRepository
 from src.utils.date_utils import get_today, get_week_start, get_week_end, format_date
 import discord
 
@@ -10,12 +10,12 @@ class ReminderService:
     """Service for generating task reminders."""
     
     def __init__(self):
-        self.task_service = TaskService()
+        self.task_repository = TaskRepository()
     
     def get_today_reminder_message(self) -> str:
         """Generate reminder message for today's incomplete tasks."""
         today = get_today()
-        tasks = self.task_service.get_incomplete_tasks(today)
+        tasks = self.task_repository.get_incomplete_tasks(today)
         
         if not tasks:
             return f"✅ No incomplete tasks for today ({format_date(today)})!"
@@ -35,7 +35,7 @@ class ReminderService:
             Dictionary mapping user_id to list of tasks
         """
         today = get_today()
-        tasks = self.task_service.get_incomplete_tasks(today)
+        tasks = self.task_repository.get_incomplete_tasks(today)
         
         tasks_by_user: Dict[str, List] = {}
         for task in tasks:
@@ -52,7 +52,7 @@ class ReminderService:
         Returns:
             Dictionary mapping user_id to list of tasks
         """
-        tasks = self.task_service.get_incomplete_tasks_this_week()
+        tasks = self.task_repository.get_incomplete_tasks_this_week()
         
         tasks_by_user: Dict[str, List] = {}
         for task in tasks:
@@ -105,7 +105,7 @@ class ReminderService:
         """Generate reminder message for this week's incomplete tasks."""
         week_start = get_week_start()
         week_end = get_week_end()
-        tasks = self.task_service.get_incomplete_tasks_this_week()
+        tasks = self.task_repository.get_incomplete_tasks_this_week()
         
         if not tasks:
             return f"✅ No incomplete tasks for this week ({format_date(week_start)} to {format_date(week_end)})!"
